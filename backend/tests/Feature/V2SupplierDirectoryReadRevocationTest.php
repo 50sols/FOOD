@@ -241,6 +241,25 @@ final class V2SupplierDirectoryReadRevocationTest extends TestCase
                 ->update(['store_id' => $foreignStore->id]);
         });
 
+        $profileArmed = false;
+        $profileChanged = false;
+        DB::listen(static function ($event) use ($supplier, &$profileArmed, &$profileChanged): void {
+            $sql = strtolower(ltrim((string) $event->sql));
+            if (! $profileArmed || $profileChanged || ! str_starts_with($sql, 'select')
+                || ! str_contains($sql, 'enterprise_suppliers')
+                || ! str_contains($sql, 'order by')
+                || ! str_contains($sql, 'limit')) {
+                return;
+            }
+
+            // A same-store registration detail changes after hydration, so
+            // the old page must not disclose stale legal/tax information.
+            $profileArmed = false;
+            $profileChanged = true;
+            DB::table('enterprise_suppliers')->where('id', $supplier->id)
+                ->update(['tax_registration_number' => 'TAX-CURRENT']);
+        });
+
         foreach (['ar', 'en'] as $locale) {
             app()->setLocale($locale);
             $this->assertSame(1, $directory->paginate($actor, $context)->total());
@@ -271,6 +290,31 @@ final class V2SupplierDirectoryReadRevocationTest extends TestCase
             $this->assertSame(1, $restored->total());
             $this->assertSame($supplier->id, $restored->items()[0]->id);
             $this->assertSame($auditBefore, DB::table('audit_logs')->count());
+
+            DB::table('enterprise_suppliers')->where('id', $supplier->id)
+                ->update(['tax_registration_number' => 'TAX-OLD']);
+            $profileChanged = false;
+            $profileArmed = true;
+            try {
+                $directory->paginate($actor, $context);
+                $this->fail('A stale supplier tax profile must not be exposed after a same-store edit.');
+            } catch (HttpExceptionInterface $exception) {
+                $this->assertSame(404, $exception->getStatusCode());
+            } finally {
+                $profileArmed = false;
+            }
+
+            $this->assertTrue($profileChanged, 'The real page SELECT must trigger the tax-profile edit.');
+            $this->assertSame($auditBefore, DB::table('audit_logs')->count());
+            $this->assertDatabaseHas('enterprise_suppliers', [
+                'id' => $supplier->id,
+                'store_id' => $store->id,
+                'tax_registration_number' => 'TAX-CURRENT',
+            ]);
+
+            $fresh = $directory->paginate($actor, $context);
+            $this->assertSame(1, $fresh->total());
+            $this->assertSame('TAX-CURRENT', $fresh->items()[0]->tax_registration_number);
         }
     }
 }

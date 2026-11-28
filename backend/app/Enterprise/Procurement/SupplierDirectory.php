@@ -79,15 +79,32 @@ final class SupplierDirectory
             ->paginate($perPage)
             ->withQueryString();
 
-        // A supplier may be reassigned to a different store after its row was
-        // hydrated, even while the original actor still holds VIEW permission.
-        // Recheck only the bounded current page against the same org/company
-        // and store visibility boundary before returning any supplier details.
-        $pageIds = $page->getCollection()->pluck('id')->map(static fn ($id): int => (int) $id)->all();
+        // The supplier page includes sensitive legal/tax and contact fields.
+        // An ID-only visibility check detects a store transfer but misses
+        // in-place changes to the already-hydrated supplier projection.
+        // Re-read the bounded page from the same organization/company/store
+        // boundary and reject changed, missing or duplicate rows.
+        $selectedRows = $page->getCollection();
+        $pageIds = $selectedRows->pluck('id')->map(static fn ($id): int => (int) $id)->all();
         if ($pageIds !== []) {
+            $expected = $selectedRows->mapWithKeys(
+                static fn (EnterpriseSupplier $supplier): array => [
+                    (int) $supplier->id => $supplier->getRawOriginal(),
+                ],
+            )->sortKeys()->all();
+            $currentRows = $this->visibleQuery($scope)->whereKey($pageIds)->get();
+            $current = $currentRows->mapWithKeys(
+                static fn (EnterpriseSupplier $supplier): array => [
+                    (int) $supplier->id => $supplier->getRawOriginal(),
+                ],
+            )->sortKeys()->all();
+
             abort_unless(
-                $this->visibleQuery($scope)->whereKey($pageIds)->count() === count($pageIds),
+                count($expected) === $selectedRows->count()
+                    && count($current) === $currentRows->count()
+                    && $current === $expected,
                 404,
+                'Supplier legal profile changed during pagination.',
             );
         }
 
