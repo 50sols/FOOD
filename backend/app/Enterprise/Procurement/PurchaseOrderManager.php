@@ -75,7 +75,11 @@ final class PurchaseOrderManager
         $pageOrders = $orders->getCollection();
         $pageIds = $pageOrders->pluck('id')->all();
         if ($pageIds !== []) {
-            $current = $this->visibleWithSupplier($scope)->whereKey($pageIds)->get()->keyBy('id');
+            $current = $this->visibleWithSupplier($scope)
+                ->with('supplier:id,code,name_en,name_ar,status')
+                ->whereKey($pageIds)
+                ->get()
+                ->keyBy('id');
             abort_unless(
                 $current->count() === count($pageIds),
                 404,
@@ -84,7 +88,9 @@ final class PurchaseOrderManager
             foreach ($pageOrders as $order) {
                 $latest = $current->get($order->id);
                 abort_unless(
-                    $latest !== null && $latest->getRawOriginal() === $order->getRawOriginal(),
+                    $latest !== null
+                        && $latest->getRawOriginal() === $order->getRawOriginal()
+                        && $latest->supplier?->getRawOriginal() === $order->supplier?->getRawOriginal(),
                     404,
                     'Purchase order financial snapshot changed during pagination.',
                 );

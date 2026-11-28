@@ -966,6 +966,67 @@ final class EnterprisePurchaseOrderFoundationTest extends TestCase
         }
     }
 
+    public function test_purchase_order_page_refuses_late_supplier_profile_change_in_ar_and_en(): void
+    {
+        [$actor, , $context] = $this->scopedUser($this->allPermissions(), 'PO-LIVE-SUPPLIER-PAGE');
+        $orders = app(PurchaseOrderManager::class);
+
+        $armed = false;
+        $changed = false;
+        $targetSupplierId = null;
+        $nextSupplierName = '';
+        DB::listen(static function ($query) use (
+            &$armed, &$changed, &$targetSupplierId, &$nextSupplierName,
+        ): void {
+            $sql = strtolower((string) $query->sql);
+            if (! $armed || $changed || $targetSupplierId === null
+                || ! str_contains($sql, 'select')
+                || ! str_contains($sql, 'enterprise_suppliers')
+                || ! str_contains($sql, ' in ')
+                || str_contains($sql, 'join')) {
+                return;
+            }
+
+            // Real Eloquent supplier eager-load just completed. The PO remains
+            // owned by this store, but the returned supplier name is stale.
+            $armed = false;
+            $changed = true;
+            DB::table('enterprise_suppliers')->where('id', $targetSupplierId)
+                ->update(['name_en' => $nextSupplierName]);
+        });
+
+        foreach (['ar', 'en'] as $locale) {
+            app()->setLocale($locale);
+            $order = $this->approvedOrder(
+                $actor, $context, 'PO-LIVE-PAGE-SUP-'.strtoupper($locale),
+            );
+            $filter = ['q' => $order->order_number];
+            $page = $orders->paginate($actor, $context, $filter);
+            $this->assertSame($order->id, $page->items()[0]->id);
+            $this->assertSame($order->supplier_name_en, $page->items()[0]->supplier->name_en);
+
+            $targetSupplierId = (int) $order->supplier_id;
+            $nextSupplierName = 'Current Supplier '.strtoupper($locale);
+            $auditBefore = DB::table('audit_logs')->count();
+            $orderCount = DB::table('enterprise_purchase_orders')->count();
+            $armed = true;
+            $changed = false;
+            try {
+                $orders->paginate($actor, $context, $filter);
+                $this->fail('A late supplier profile change must reject the stale PO page.');
+            } catch (HttpException $exception) {
+                $this->assertTrue($changed, 'The supplier edit must follow the actual eager-load SELECT.');
+                $this->assertSame(404, $exception->getStatusCode());
+            }
+
+            $fresh = $orders->paginate($actor, $context, $filter);
+            $this->assertSame($nextSupplierName, $fresh->items()[0]->supplier->name_en);
+            $this->assertSame($order->id, $fresh->items()[0]->id);
+            $this->assertSame($auditBefore, DB::table('audit_logs')->count());
+            $this->assertSame($orderCount, DB::table('enterprise_purchase_orders')->count());
+        }
+    }
+
     public function test_purchase_order_detail_refuses_late_same_store_line_price_drift_in_ar_and_en(): void
     {
         [$actor, , $context] = $this->scopedUser($this->allPermissions(), 'PO-LIVE-DETAIL-PRICE');
