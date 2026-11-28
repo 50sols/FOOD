@@ -4197,6 +4197,86 @@ final class EnterpriseProcurementCompletionTest extends TestCase
         }
     }
 
+    public function test_grn_post_refuses_late_persisted_line_quantity_change_in_ar_and_en(): void
+    {
+        $this->enableProcurement();
+        [$actor, $store, $context] = $this->scopedUser(
+            $this->allPermissions(), 'P135-GRN-POST-LINE-DRIFT',
+        );
+        $supplier = app(SupplierDirectory::class)->create($actor, $context, [
+            'scope_type' => 'store',
+            'code' => 'P135-GRN-POST-LINE-SUP',
+            'name_en' => 'Receipt line mutation supplier',
+        ]);
+        $order = $this->approvedOrder($actor, $context, $supplier->id, 3, 1.250);
+        app(PurchaseOrderManager::class)->issue($actor, $context, $order->id);
+        $warehouseId = (int) DB::table('warehouses')->insertGetId([
+            'store_id' => $store->id,
+            'code' => 'P135-GRN-POST-LINE-WH',
+            'name' => 'Receipt line mutation warehouse',
+            'is_active' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $manager = app(GoodsReceiptManager::class);
+        $receipt = $manager->createFromIssuedOrder($actor, $context, $order->id, [
+            'lines' => [[
+                'purchase_order_line_id' => $order->lines()->firstOrFail()->id,
+                'warehouse_id' => $warehouseId,
+                'quantity' => 1,
+            ]],
+        ]);
+        $line = $receipt->lines()->firstOrFail();
+
+        $armed = false;
+        $interleaved = false;
+        DB::listen(static function ($query) use ($line, &$armed, &$interleaved): void {
+            $sql = strtolower((string) $query->sql);
+            if (! $armed || $interleaved
+                || ! str_contains($sql, 'select')
+                || ! str_contains($sql, 'enterprise_goods_receipt_lines')
+                || ! str_contains($sql, 'order by')) {
+                return;
+            }
+
+            // The posting service has ALREADY selected its hydrated lines.
+            // Simulate a direct late in-transaction change before inventory.
+            $armed = false;
+            $interleaved = true;
+            DB::table('enterprise_goods_receipt_lines')
+                ->where('id', $line->id)
+                ->update(['received_quantity' => '2.000']);
+        });
+
+        $auditBefore = DB::table('audit_logs')->count();
+        $stockBefore = DB::table('stock_movements')->count();
+        $inventoryBefore = DB::table('inventories')->count();
+
+        foreach (['ar', 'en'] as $locale) {
+            app()->setLocale($locale);
+            $armed = true;
+            $interleaved = false;
+
+            try {
+                $manager->post($actor, $context, $receipt->id);
+                $this->fail('A late GRN line mutation must block inventory posting.');
+            } catch (ValidationException $exception) {
+                $this->assertTrue($interleaved, 'Line changed after the actual ordered SELECT.');
+                $this->assertArrayHasKey('lines', $exception->errors());
+            }
+
+            $this->assertDatabaseHas('enterprise_goods_receipts', [
+                'id' => $receipt->id, 'status' => 'draft',
+            ]);
+            $this->assertDatabaseHas('enterprise_goods_receipt_lines', [
+                'id' => $line->id, 'received_quantity' => '1.000',
+            ]);
+            $this->assertSame($auditBefore, DB::table('audit_logs')->count());
+            $this->assertSame($stockBefore, DB::table('stock_movements')->count());
+            $this->assertSame($inventoryBefore, DB::table('inventories')->count());
+        }
+    }
+
     public function test_ordered_not_received_kpi_counts_partial_posted_grns_without_multiplying_po_lines(): void
     {
         $this->enableProcurement();

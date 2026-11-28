@@ -4,6 +4,7 @@ namespace App\Enterprise\Procurement;
 
 use App\Enterprise\Modules\ModuleRegistry;
 use App\Models\EnterpriseGoodsReceipt;
+use App\Models\EnterpriseGoodsReceiptLine;
 use App\Models\EnterprisePurchaseOrder;
 use App\Models\EnterprisePurchaseOrderLine;
 use App\Models\User;
@@ -367,9 +368,12 @@ final class GoodsReceiptManager
                 return $receipt->refresh()->load('lines');
             }
 
+            // The GRN row lock does not lock its separately writable lines.
+            // Hold line locks while validating amounts and posting stock.
             $lines = $receipt->lines()
                 ->orderBy('warehouse_id')
                 ->orderBy('line_no')
+                ->lockForUpdate()
                 ->get();
 
             if ($lines->isEmpty()) {
@@ -433,6 +437,27 @@ final class GoodsReceiptManager
             // supplier. Abort before inventory and audit side effects.
             $this->findVisible($scope, $receiptId);
             $this->visibleOrderQuery($scope)->whereKey($receipt->purchase_order_id)->firstOrFail();
+
+            // A line may have changed (or been inserted/deleted) after the
+            // initial SELECT, especially on hosts without row-level locks.
+            // Never post hydrated quantities to inventory if persisted GRN
+            // evidence no longer matches the exact rows we validated.
+            $currentLines = $receipt->lines()->get()->keyBy('id');
+            if ($currentLines->count() !== $lines->count()) {
+                throw ValidationException::withMessages([
+                    'lines' => [__('enterprise_procurement.errors.receipt_source_invalid')],
+                ]);
+            }
+
+            foreach ($lines as $line) {
+                $currentLine = $currentLines->get($line->getKey());
+                if (! $currentLine instanceof EnterpriseGoodsReceiptLine
+                    || $currentLine->getRawOriginal() !== $line->getRawOriginal()) {
+                    throw ValidationException::withMessages([
+                        'lines' => [__('enterprise_procurement.errors.receipt_source_invalid')],
+                    ]);
+                }
+            }
 
             foreach ($lines as $line) {
                 $this->inventory->receive($actor, $scope->storeId, $receipt, $line);
