@@ -172,6 +172,40 @@ final class V2UpdaterPortableZipNamesTest extends TestCase
         );
     }
 
+    public function test_root_and_public_upload_targets_are_rejected_at_verify_and_every_runtime_entrypoint(): void
+    {
+        // A ZIP with a matching SHA-256 is still not allowed to replace
+        // persistent cPanel release-root, backend or webroot user uploads.
+        foreach ([
+            'uploads/avatars/user.jpg',
+            'UPLOADS/avatars/user.jpg',
+            'backend/uploads/avatars/user.jpg',
+            'BACKEND/UPLOADS/avatars/user.jpg',
+            'public/uploads/avatars/user.jpg',
+            'PUBLIC/UPLOADS/avatars/user.jpg',
+            'backend/public/uploads/avatars/user.jpg',
+            'BACKEND/PUBLIC/UPLOADS/avatars/user.jpg',
+        ] as $member) {
+            $package = $this->createArchive([
+                $this->releaseName.'/sentinel.txt' => 'ATTEMPTED OVERWRITE',
+                $member => 'USER-IMAGE-MUST-SURVIVE',
+            ]);
+            try {
+                (new \\App\\Domain\\Updater\\UpdatePackageValidator)->validate(
+                    $this->manifest($package), '99.0.1', $package,
+                );
+                $this->fail('Checksum-matched root upload member must not verify: '.$member);
+            } catch (\\InvalidArgumentException $exception) {
+                $this->assertSame('Update archive targets a protected runtime path.', $exception->getMessage());
+            }
+
+            $this->assertRejectsBeforeMutation(
+                [$member => 'USER-IMAGE-MUST-SURVIVE'],
+                'Update archive targets a protected runtime path.',
+            );
+        }
+    }
+
     public function test_signed_zip_credential_stores_are_denied_before_every_runtime_mutation(): void
     {
         // A checksum-valid ZIP can still contain a credential file if

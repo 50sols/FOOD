@@ -108,6 +108,45 @@ class BuildUpdateBundleSourceSafetyTest(unittest.TestCase):
             with self.subTest(name=name), self.assertRaises(RuntimeError):
                 builder.safe_path(name)
 
+    def test_root_and_public_upload_trees_are_never_update_release_targets(self) -> None:
+        # A shared-host deployment can serve a release-root uploads directory;
+        # it must not be copied into a versioned ZIP or overwrite live users.
+        for member in (
+            "uploads",
+            "uploads/avatars/user.jpg",
+            "UPLOADS/avatars/user.jpg",
+            "backend/uploads/user.jpg",
+            "BACKEND/UPLOADS/user.jpg",
+            "public/uploads/user.jpg",
+            "PUBLIC/UPLOADS/user.jpg",
+            "backend/public/uploads/user.jpg",
+            "BACKEND/PUBLIC/UPLOADS/user.jpg",
+        ):
+            with self.subTest(member=member), self.assertRaisesRegex(
+                RuntimeError, "Public uploaded/runtime content"
+            ):
+                builder.safe_path(member)
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "repo"
+            source = root / "uploads/avatars/user.jpg"
+            source.parent.mkdir(parents=True)
+            source.write_bytes(b"PERSISTENT-USER-AVATAR")
+            output = root / "dist/FOODEX-Update.zip"
+            with mock.patch.object(builder.tempfile, "mkstemp") as stage:
+                with self.assertRaisesRegex(RuntimeError, "Public uploaded/runtime content"):
+                    builder.build_zip(
+                        root,
+                        [("uploads/avatars/user.jpg", "uploads/avatars/user.jpg")],
+                        output,
+                    )
+                stage.assert_not_called()
+            self.assertFalse(os.path.lexists(output))
+            self.assertEqual(source.read_bytes(), b"PERSISTENT-USER-AVATAR")
+
+        for static in ("assets/admin/app.css", "backend/public/assets/admin/app.css"):
+            self.assertEqual(builder.safe_path(static), static)
+
     def test_cloud_and_client_credential_homes_are_never_update_members(self) -> None:
         # Generic names must be blocked through their credential-bearing parent.
         for member in (

@@ -274,6 +274,10 @@ def safe_path(path: str) -> str:
     if any(
         folded_path == root or folded_path.startswith(root + "/")
         for root in (
+            # cPanel public document-root and backend-root upload aliases are
+            # persistent host data just like Laravel's public/uploads tree.
+            "uploads",
+            "backend/uploads",
             "backend/public/uploads",
             "public/uploads",
             "backend/public/storage",

@@ -277,7 +277,7 @@ final class UpdatePackageValidator
         // Uploaded files are live tenant/user data, not versioned release assets.
         // Match scripts/build-update-bundle.py::safe_path, including public-root
         // aliases on cPanel and case-insensitive filesystem variants.
-        if (preg_match('#^(?:backend/)?public/uploads(?:/|$)#i', $relativePath) === 1) {
+        if (preg_match('#^(?:(?:backend/)?public/|backend/)?uploads(?:/|$)#i', $relativePath) === 1) {
             throw new InvalidArgumentException('Update archive targets a protected runtime path.');
         }
 

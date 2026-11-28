@@ -990,7 +990,7 @@ final class LaravelUpdateRuntime implements UpdateRuntime
         // Public upload trees are persistent tenant/user data, never release
         // targets, even when a coherent ZIP was signed outside our publisher.
         // Keep this consistent with Verify Package and Python safe_path.
-        if (preg_match('#^(?:backend/)?public/uploads(?:/|$)#i', $normalized) === 1) {
+        if (preg_match('#^(?:(?:backend/)?public/|backend/)?uploads(?:/|$)#i', $normalized) === 1) {
             throw new RuntimeException('Update archive targets a protected runtime path.');
         }
 
