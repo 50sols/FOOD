@@ -75,6 +75,60 @@ class UpdateManagerTest extends TestCase
         $this->assertDatabaseHas('audit_logs', ['event' => 'updater.failed']);
     }
 
+    public function test_zip_changed_during_database_backup_is_rejected_before_any_release_mutation(): void
+    {
+        $originalManifest = $this->manifest(false);
+        $runtime = new RecordingUpdateRuntime(
+            onDatabaseBackup: function (): void {
+                // The first signed ZIP validation has already succeeded.
+                // Replace the file with a different, still valid ZIP while
+                // the fake backup is running; its old signature no longer
+                // authenticates the bytes that would reach extraction.
+                $replacement = new \\ZipArchive;
+                $this->assertTrue($replacement->open(
+                    $this->packagePath, \\ZipArchive::CREATE | \\ZipArchive::OVERWRITE
+                ) === true);
+                $this->assertTrue($replacement->addFromString('release-notes.txt', 'UNSIGNED REPLACEMENT'));
+                $this->assertTrue($replacement->close());
+            },
+        );
+        $manager = new UpdateManager(
+            new UpdatePackageValidator,
+            $runtime,
+            app(AuditLogger::class),
+        );
+
+        try {
+            $manager->execute($originalManifest, '1.0.0', $this->packagePath);
+            $this->fail('A swapped ZIP must be revalidated before it replaces live release files.');
+        } catch (RuntimeException $exception) {
+            $this->assertStringContainsString('revalidate_package', $exception->getMessage());
+            $this->assertStringContainsString('integrity check failed', $exception->getMessage());
+        }
+
+        $this->assertSame([
+            'preflight',
+            'backup_files',
+            'enter_maintenance_mode',
+            'backup_database',
+            'verify_database_backup',
+            'exit_maintenance_mode',
+        ], $runtime->calls);
+        $this->assertDatabaseHas('update_history', [
+            'to_version' => '1.1.0',
+            'status' => 'failed',
+            'failed_stage' => 'revalidate_package',
+            'backup_status' => 'available',
+            'rollback_status' => 'not_required',
+            'maintenance_mode_remained' => false,
+        ]);
+        $history = UpdateHistory::query()->where('to_version', '1.1.0')->firstOrFail();
+        $this->assertSame('passed', $history->execution_evidence['package_integrity'] ?? null);
+        $this->assertSame('failed', $history->execution_evidence['package_integrity_before_activation'] ?? null);
+        $this->assertDatabaseMissing('system_versions', ['version' => '1.1.0']);
+        $this->assertDatabaseHas('audit_logs', ['event' => 'updater.failed']);
+    }
+
     public function test_success_pipeline_records_history_version_and_audit(): void
     {
         $runtime = new RecordingUpdateRuntime;
@@ -116,6 +170,7 @@ class UpdateManagerTest extends TestCase
         $history->refresh();
         $this->assertNotNull($history->health_verified_at);
         $this->assertSame('passed', $history->execution_evidence['package_integrity'] ?? null);
+        $this->assertSame('passed', $history->execution_evidence['package_integrity_before_activation'] ?? null);
         $this->assertSame('passed', $history->execution_evidence['preflight'] ?? null);
         $this->assertSame('passed', $history->execution_evidence['backup_files'] ?? null);
         $this->assertSame('passed', $history->execution_evidence['backup_database'] ?? null);

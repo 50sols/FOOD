@@ -62,6 +62,7 @@ final class UpdateManager
                 'started_at' => now(),
                 'execution_evidence' => [
                     'package_integrity' => 'pending',
+                    'package_integrity_before_activation' => 'pending',
                     'preflight' => 'pending',
                     'backup_files' => 'pending',
                     'backup_database' => 'pending',
@@ -132,6 +133,15 @@ final class UpdateManager
                     'database_backup_reference' => $databaseBackup,
                     'backup_status' => 'available',
                 ]);
+
+                $stage = 'revalidate_package';
+                // Initial validation preceded file backup, maintenance and a
+                // potentially lengthy database dump. A changed ZIP pathname
+                // must never promote different bytes after those operations.
+                // Repeat the FULL ZIP/hash/path validation at the final safe
+                // boundary, before any release file or database mutation.
+                $this->validator->validate($manifest, $currentVersion, $packagePath);
+                $this->checkpoint($history, ['package_integrity_before_activation' => 'passed']);
 
                 $stage = 'extract_release';
                 // Extraction can partially replace files before throwing.
@@ -311,6 +321,7 @@ final class UpdateManager
 
                 $failureKey = match ($stage) {
                     'validate_package' => 'package_integrity',
+                    'revalidate_package' => 'package_integrity_before_activation',
                     'preflight' => 'preflight',
                     'backup_files' => 'backup_files',
                     'backup_database', 'verify_database_backup' => 'backup_database',
