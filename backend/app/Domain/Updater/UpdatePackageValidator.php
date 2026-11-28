@@ -99,6 +99,14 @@ final class UpdatePackageValidator
                     throw new InvalidArgumentException('Update archive entry length could not be read.');
                 }
 
+                // A checksum-valid ZIP can still contain password-protected members.
+                // Reject them at Verify Package, before maintenance or backups,
+                // rather than discovering unreadable bytes after partial activation.
+                $encryption = $archive->getEncryptionIndex($index);
+                if ($encryption === false || $encryption !== \ZipArchive::EM_NONE) {
+                    throw new InvalidArgumentException('Update archive contains an encrypted or unreadable member.');
+                }
+
                 // Subtraction avoids overflow from a malicious ZIP header.
                 if ($memberBytes > $maxEntryBytes || $memberBytes > $maxTotalBytes - $expandedBytes) {
                     throw new InvalidArgumentException('Update archive exceeds the allowed expanded size.');

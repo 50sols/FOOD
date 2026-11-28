@@ -85,6 +85,34 @@ class UpdatePackageValidatorTest extends TestCase
         )['target_version']);
     }
 
+    public function test_matching_sha_zip_with_encrypted_member_is_not_installable(): void
+    {
+        if (! method_exists(\\ZipArchive::class, 'setEncryptionName')) {
+            $this->markTestSkipped('This libzip build cannot create encrypted test fixtures.');
+        }
+
+        $archive = new \\ZipArchive;
+        $this->assertTrue($archive->open($this->packagePath, \\ZipArchive::CREATE | \\ZipArchive::OVERWRITE) === true);
+        $this->assertTrue($archive->addFromString('backend/app/Plain.php', '<?php // plain release'));
+        $this->assertTrue($archive->addFromString('backend/app/Encrypted.php', '<?php // encrypted release'));
+        if (! $archive->setEncryptionName('backend/app/Encrypted.php', \\ZipArchive::EM_TRAD_PKWARE, 'fixture-only-password')) {
+            $archive->close();
+            $this->markTestSkipped('This libzip build cannot write encrypted ZIP members.');
+        }
+        $this->assertTrue($archive->close());
+
+        // Recompute a valid digest for the complete ZIP: integrity alone is
+        // insufficient when the updater has no decryption/password facility.
+        $manifest = new UpdatePackageManifest(
+            '1.2.0', '1.0.0', hash_file('sha256', $this->packagePath),
+            'Mixed plaintext and encrypted release', false,
+        );
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('encrypted or unreadable member');
+        (new UpdatePackageValidator)->validate($manifest, '1.1.0', $this->packagePath);
+    }
+
     public function test_embedded_version_must_match_signed_target_version(): void
     {
         // The SHA is recalculated for each complete, valid ZIP. Mismatched
