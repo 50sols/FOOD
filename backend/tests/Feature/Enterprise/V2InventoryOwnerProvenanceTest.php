@@ -3186,6 +3186,90 @@ SQL);
         $this->assertSame(1, DB::table('enterprise_inventory_ownership_rule_revisions')->count());
     }
 
+    public function test_proposal_rechecks_supplier_revoked_after_latest_revision_query_in_ar_and_en(): void
+    {
+        $this->seed(CoreReferenceSeeder::class);
+        $role = Role::query()->where('code', 'SUPER_ADMIN')->firstOrFail();
+        $service = app(InventoryOwnershipRuleService::class);
+
+        foreach (['ar', 'en'] as $locale) {
+            app()->setLocale($locale);
+            $stock = $this->stock('P110-PROPOSE-LATE-'.strtoupper($locale));
+            DB::table('enterprise_store_scopes')->insert([
+                'store_id' => $stock['store_id'],
+                'business_unit_id' => DB::table('enterprise_business_units')->value('id'),
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+            $maker = User::query()->create([
+                'name' => 'Late proposal scope maker',
+                'email' => 'p110-propose-late-'.$locale.'@example.test',
+                'password' => 'password',
+                'is_active' => true,
+            ]);
+            DB::table('role_user')->insert(['user_id' => $maker->id, 'role_id' => $role->id]);
+            $supplierId = $this->supplier($stock['store_id']);
+            $input = [
+                'store_id' => $stock['store_id'],
+                'channel' => 'B2C',
+                'supplier_id' => $supplierId,
+                'initial_owner_kind' => 'SUPPLIER',
+                'title_transfer_trigger' => 'CONTRACT_EVENT',
+                'required_evidence_classes' => ['SIGNED_CONTRACT'],
+                'checker_permission' => 'inventory_ownership_rules.review',
+                'effective_at' => now()->addDay()->startOfDay()->toDateTimeString(),
+                'request_uuid' => (string) Str::uuid(),
+            ];
+
+            $rulesBefore = DB::table('enterprise_inventory_ownership_rule_revisions')->count();
+            $auditBefore = DB::table('audit_logs')->count();
+            $movementBefore = DB::table('stock_movements')->count();
+            $race = (object) ['armed' => true, 'revoked' => false];
+            // A real SELECT finishes after the initial supplier validation.
+            // The callback changes persisted reference state before DRAFT INSERT.
+            // This is single-connection interleaving, not two-session MySQL proof.
+            DB::listen(static function ($query) use ($race, $supplierId): void {
+                if (! $race->armed || $race->revoked) {
+                    return;
+                }
+                $sql = strtolower(ltrim((string) $query->sql));
+                if (! str_starts_with($sql, 'select')
+                    || ! str_contains($sql, 'enterprise_inventory_ownership_rule_revisions')
+                    || ! str_contains($sql, 'rule_uuid')
+                    || ! str_contains($sql, 'order by')) {
+                    return;
+                }
+                $race->revoked = true;
+                DB::table('enterprise_suppliers')->where('id', $supplierId)
+                    ->update(['status' => 'inactive']);
+            });
+
+            try {
+                $service->propose($maker, $input);
+                $this->fail('A supplier revoked after the proposal revision query must not enter DRAFT.');
+            } catch (HttpException $exception) {
+                $this->assertSame(409, $exception->getStatusCode());
+            } finally {
+                $race->armed = false;
+            }
+
+            $this->assertTrue($race->revoked, 'The test must actually revoke the selected supplier.');
+            $this->assertDatabaseHas('enterprise_suppliers', [
+                'id' => $supplierId, 'status' => 'active',
+            ]);
+            $this->assertSame($rulesBefore, DB::table('enterprise_inventory_ownership_rule_revisions')->count());
+            $this->assertSame($auditBefore, DB::table('audit_logs')->count());
+            $this->assertSame($movementBefore, DB::table('stock_movements')->count());
+
+            // Same actor and same original request may create an unapproved
+            // DRAFT after supplier scope is valid; no fictitious title grant.
+            $draft = $service->propose($maker, $input);
+            $this->assertSame('DRAFT', $draft->status);
+            $this->assertSame($supplierId, (int) $draft->supplier_id);
+            $this->assertSame($rulesBefore + 1, DB::table('enterprise_inventory_ownership_rule_revisions')->count());
+        }
+    }
+
     public function test_review_rechecks_supplier_revoked_after_conflict_query_in_ar_and_en(): void
     {
         $this->seed(CoreReferenceSeeder::class);

@@ -135,6 +135,10 @@ final class InventoryOwnershipRuleService
             // Supplier, warehouse and latest-revision checks may outlive a
             // maker's active role. Do not persist a new policy after offboarding.
             $this->authorize($actor, (int) $snapshot['store_id'], 'inventory_ownership_rules.manage');
+            // The maker's earlier reference lookups are not a legal-title
+            // lease. A supplier, document, warehouse or company can be revoked
+            // during the revision/conflict SELECT before this DRAFT is written.
+            $this->assertCurrentProposalScope($snapshot);
             DB::table('enterprise_inventory_ownership_rule_revisions')->insertOrIgnore($insert);
             $created = DB::table('enterprise_inventory_ownership_rule_revisions')
                 ->where('request_uuid', $requestUuid)->first();
@@ -146,9 +150,19 @@ final class InventoryOwnershipRuleService
             // A rejected actor must not receive a created policy or leave a
             // successful write if revocation occurred during SQL execution.
             $this->authorize($actor, (int) $snapshot['store_id'], 'inventory_ownership_rules.manage');
+            $this->assertCurrentProposalScope($snapshot);
 
             return $created;
         });
+    }
+
+    /** A new DRAFT must reference live legal scope at the write boundary. */
+    private function assertCurrentProposalScope(array $snapshot): void
+    {
+        $storeId = (int) $snapshot['store_id'];
+        abort_unless((int) $snapshot['company_id'] === $this->companyForStore($storeId), 409);
+        $this->assertChannel($storeId, (string) $snapshot['channel']);
+        abort_unless($this->referencesStillValid((object) $snapshot), 409);
     }
 
     public function review(User $checker, int $revisionId, bool $approve): object
