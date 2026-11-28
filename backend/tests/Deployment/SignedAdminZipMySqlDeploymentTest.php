@@ -221,6 +221,13 @@ PHP;
         File::ensureDirectoryExists(dirname($upload));
         file_put_contents($upload, random_bytes(512));
         $originalUpload = hash_file('sha256', $upload);
+        // Shared-host deployments can serve uploads/ directly from the release
+        // root. These bytes are user data, never source-ZIP release members.
+        $rootUpload = base_path('../uploads/g005-actual-zip-'.bin2hex(random_bytes(8)).'.bin');
+        $rootUploadsCreated = ! is_dir(dirname($rootUpload));
+        File::ensureDirectoryExists(dirname($rootUpload));
+        file_put_contents($rootUpload, random_bytes(512));
+        $originalRootUpload = hash_file('sha256', $rootUpload);
         $originalEnv = hash_file('sha256', base_path('.env'));
 
         $versionPath = base_path('../VERSION');
@@ -256,6 +263,7 @@ PHP;
             $this->assertDirectoryDoesNotExist($this->directory.'/backups');
             $this->assertSame($sentinelDigest, hash_file('sha256', $targetPath));
             $this->assertSame('1.0.125', trim((string) file_get_contents($versionPath)));
+            $this->assertSame($originalRootUpload, hash_file('sha256', $rootUpload));
 
             config(['update_signatures.publisher_public_key_b64' => $publicKey]);
 
@@ -287,6 +295,7 @@ PHP;
             $this->assertDatabaseMissing('system_versions', ['version' => '1.0.127']);
             $this->assertSame($originalEnv, hash_file('sha256', base_path('.env')));
             $this->assertSame($originalUpload, hash_file('sha256', $upload));
+            $this->assertSame($originalRootUpload, hash_file('sha256', $rootUpload));
             $this->assertSame($actualDigest, hash_file('sha256', $archivePath));
             $this->assertNotEmpty(File::glob($this->directory.'/backups/*/database.sql'));
             $this->assertFalse(app()->isDownForMaintenance());
@@ -294,6 +303,10 @@ PHP;
             file_put_contents($versionPath, $originalVersion);
             file_put_contents($targetPath, $originalTarget);
             File::delete($upload);
+            File::delete($rootUpload);
+            if ($rootUploadsCreated) {
+                @rmdir(dirname($rootUpload));
+            }
         }
     }
 
