@@ -1545,6 +1545,89 @@ final class EnterprisePurchaseInvoiceHandoffFoundationTest extends TestCase
         }
     }
 
+    public function test_invoice_detail_denies_late_same_store_header_and_priced_line_changes_in_ar_and_en(): void
+    {
+        $this->enableProcurement();
+        [$actor, $store, $context] = $this->scopedUser($this->allPermissions(), 'PINV-DETAIL-SNAPSHOT');
+        [, $warehouse] = $this->stockTarget($store, 'PINV-DETAIL-SNAPSHOT-SKU');
+        $manager = app(PurchaseInvoiceHandoffManager::class);
+
+        $armed = false;
+        $changed = false;
+        $targetInvoiceId = null;
+        $mutation = '';
+        DB::listen(static function ($query) use (&$armed, &$changed, &$targetInvoiceId, &$mutation): void {
+            $sql = strtolower(ltrim((string) $query->sql));
+            if (! $armed || $changed || $targetInvoiceId === null
+                || ! str_starts_with($sql, 'select')
+                || ! str_contains($sql, 'enterprise_purchase_invoice_lines')
+                || ! str_contains($sql, 'order by')) {
+                return;
+            }
+
+            // Interleave immediately after Eloquent's ACTUAL ordered line
+            // SELECT, before detail returns the hydrated financial snapshot.
+            // Same-connection fixture, not independent concurrent MySQL proof.
+            $armed = false;
+            $changed = true;
+            if ($mutation === 'header') {
+                DB::table('enterprise_purchase_invoices')
+                    ->where('id', $targetInvoiceId)
+                    ->update(['total_amount' => '9.750']);
+            } else {
+                DB::table('enterprise_purchase_invoice_lines')
+                    ->where('purchase_invoice_id', $targetInvoiceId)
+                    ->update(['unit_price' => '9.750', 'line_total' => '9.750']);
+            }
+        });
+
+        foreach (['ar', 'en'] as $locale) {
+            app()->setLocale($locale);
+            $receipt = $this->postedReceipt(
+                $actor, $context, $warehouse,
+                'PINV-DETAIL-SNAP-SUP-'.strtoupper($locale), 'PINV-DETAIL-SNAPSHOT-SKU', 2,
+            );
+            $invoice = $manager->createFromPostedReceipt($actor, $context, $receipt->id, [
+                'supplier_invoice_number' => 'PINV-DETAIL-SNAP-'.strtoupper($locale),
+                'invoice_date' => '2026-10-16',
+                'lines' => [[
+                    'goods_receipt_line_id' => $receipt->lines()->firstOrFail()->id,
+                    'quantity' => 1,
+                ]],
+            ]);
+            $targetInvoiceId = (int) $invoice->id;
+            $this->assertCount(1, $manager->detail($actor, $context, $invoice->id)->lines);
+
+            foreach (['header', 'line'] as $mutation) {
+                $auditBefore = DB::table('audit_logs')->count();
+                $outboxBefore = DB::table('enterprise_outbox_messages')->count();
+                $changed = false;
+                $armed = true;
+
+                try {
+                    $manager->detail($actor, $context, $invoice->id);
+                    $this->fail('A same-store invoice detail must not return a stale financial snapshot.');
+                } catch (HttpExceptionInterface $exception) {
+                    $this->assertSame(404, $exception->getStatusCode());
+                } finally {
+                    $armed = false;
+                }
+
+                $this->assertTrue($changed, 'The actual invoice line SELECT must trigger the late mutation.');
+                $this->assertSame($auditBefore, DB::table('audit_logs')->count());
+                $this->assertSame($outboxBefore, DB::table('enterprise_outbox_messages')->count());
+
+                $current = $manager->detail($actor, $context, $invoice->id);
+                if ($mutation === 'header') {
+                    $this->assertEqualsWithDelta(9.750, (float) $current->total_amount, 0.000001);
+                } else {
+                    $this->assertCount(1, $current->lines);
+                    $this->assertEqualsWithDelta(9.750, (float) $current->lines->first()->unit_price, 0.000001);
+                }
+            }
+        }
+    }
+
     public function test_invoice_detail_denies_stale_header_and_financial_lines_after_store_transfer_in_ar_and_en(): void
     {
         $this->enableProcurement();

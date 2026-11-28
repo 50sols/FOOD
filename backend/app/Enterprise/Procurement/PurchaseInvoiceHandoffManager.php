@@ -9,6 +9,7 @@ use App\Enterprise\Outbox\TransactionalOutbox;
 use App\Models\EnterpriseGoodsReceipt;
 use App\Models\EnterpriseGoodsReceiptLine;
 use App\Models\EnterprisePurchaseInvoice;
+use App\Models\EnterprisePurchaseInvoiceLine;
 use App\Models\User;
 use App\Services\AuditLogger;
 use App\Support\EnterpriseDataScope;
@@ -138,10 +139,34 @@ final class PurchaseInvoiceHandoffManager
             'lines' => fn ($query) => $query->orderBy('line_no'),
         ]);
 
-        // The invoice may change legal/store ownership after the first scoped
-        // SELECT but before its supplier, receipt and financial lines are
-        // loaded. Never return an earlier owner's stale invoice details.
-        $this->findVisible($scope, $invoiceId);
+        // A supplier/store transfer is not the only post-SELECT change.
+        // A same-store status, due date, amount or a separately mutable
+        // priced invoice line may change while eager relations are loading.
+        // Return neither stale financial details nor an older ownership view.
+        $currentInvoice = $this->findVisible($scope, $invoiceId);
+        abort_unless(
+            $currentInvoice->getRawOriginal() === $invoice->getRawOriginal(),
+            404,
+            'Purchase invoice header changed during detail loading.',
+        );
+
+        $currentLines = $currentInvoice->lines()->get()->keyBy('id');
+        abort_unless(
+            $currentLines->count() === $invoice->lines->count(),
+            404,
+            'Purchase invoice lines changed during detail loading.',
+        );
+
+        foreach ($invoice->lines as $line) {
+            $currentLine = $currentLines->get($line->getKey());
+            abort_unless(
+                $currentLine instanceof EnterprisePurchaseInvoiceLine
+                    && $currentLine->getRawOriginal() === $line->getRawOriginal(),
+                404,
+                'Purchase invoice line snapshot changed during detail loading.',
+            );
+        }
+
         // Reauthorize the original persisted actor after header/lines loading.
         $this->authorizedScope($actor, $context, self::VIEW_PERMISSION);
 
