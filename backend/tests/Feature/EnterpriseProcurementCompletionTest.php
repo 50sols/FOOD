@@ -3800,6 +3800,90 @@ final class EnterpriseProcurementCompletionTest extends TestCase
         }
     }
 
+    public function test_contract_expiry_report_and_bi_bridge_recheck_supplier_after_first_sql_in_ar_and_en(): void
+    {
+        $this->enableProcurement();
+        [$actor, $store, $context] = $this->scopedUser(
+            $this->allPermissions(), 'P135-CTR-REPORT-LATE-SUP',
+        );
+        $supplier = app(SupplierDirectory::class)->create($actor, $context, [
+            'scope_type' => 'store',
+            'code' => 'P135-CTR-LATE-SUP',
+            'name_en' => 'Supplier transferred after financial report query',
+        ]);
+        $completion = app(ProcurementCompletionManager::class);
+        $contract = $completion->createContract($actor, $context, [
+            'supplier_id' => $supplier->id,
+            'title' => 'Late-scope report contract',
+            'currency_code' => 'KWD',
+            'starts_on' => now()->toDateString(),
+            'ends_on' => now()->addDays(30)->toDateString(),
+        ]);
+        [$checker, $checkerContext] = ProcurementSecondApprover::forSameStore($actor, $context);
+        $completion->activateContract($checker, $checkerContext, $contract->id);
+        $foreignStore = $this->createRetailStore('P135-CTR-LATE-FOREIGN');
+
+        $armed = false;
+        $moved = false;
+        DB::listen(static function ($query) use (&$armed, &$moved, $supplier, $foreignStore): void {
+            $sql = strtolower(ltrim((string) $query->sql));
+            if (! $armed || $moved
+                || ! str_starts_with($sql, 'select')
+                || ! str_contains($sql, 'enterprise_procurement_contracts')
+                || ! str_contains($sql, 'enterprise_suppliers')
+                || ! str_contains($sql, 'supplier_reference')
+                || ! str_contains($sql, 'order by')) {
+                return;
+            }
+
+            // Deterministic after-first-SELECT interleaving on this test
+            // connection, not certification of a two-session DB isolation race.
+            $armed = false;
+            $moved = true;
+            DB::table('enterprise_suppliers')->where('id', $supplier->id)
+                ->update(['scope_type' => 'store', 'store_id' => $foreignStore->id]);
+        });
+
+        $auditCount = DB::table('audit_logs')->count();
+        foreach (['ar', 'en'] as $locale) {
+            app()->setLocale($locale);
+            foreach (['admin', 'bi'] as $surface) {
+                // Reestablish a genuinely eligible supplier before each read.
+                DB::table('enterprise_suppliers')->where('id', $supplier->id)
+                    ->update(['scope_type' => 'store', 'store_id' => $store->id]);
+                $moved = false;
+                $armed = true;
+
+                try {
+                    if ($surface === 'admin') {
+                        $completion->report($actor, $context, 'contract_expiry');
+                    } else {
+                        $completion->reportForStore(
+                            'contract_expiry', $store->id, [], 25, 0, $context->enterpriseScope,
+                        );
+                    }
+                    $this->fail('A moved supplier cannot appear in a stale '.$surface.' financial report.');
+                } catch (HttpException $exception) {
+                    $this->assertSame(404, $exception->getStatusCode());
+                }
+
+                $this->assertTrue($moved, 'Supplier must transfer after the scoped report SQL.');
+                $this->assertSame($auditCount, DB::table('audit_logs')->count());
+
+                // Same store/unchanged source must still produce the report.
+                DB::table('enterprise_suppliers')->where('id', $supplier->id)
+                    ->update(['scope_type' => 'store', 'store_id' => $store->id]);
+                $valid = $surface === 'admin'
+                    ? $completion->report($actor, $context, 'contract_expiry')
+                    : $completion->reportForStore(
+                        'contract_expiry', $store->id, [], 25, 0, $context->enterpriseScope,
+                    );
+                $this->assertSame([$contract->contract_number], array_column($valid['rows'], 'contract_number'));
+                $this->assertSame($auditCount, DB::table('audit_logs')->count());
+            }
+        }
+    }
+
     public function test_procurement_report_and_bi_bridge_ignore_foreign_company_rows_with_same_store_id(): void
     {
         $this->enableProcurement();

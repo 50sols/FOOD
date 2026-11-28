@@ -3297,7 +3297,7 @@ final class ProcurementCompletionManager
     /** @return array{columns:list<string>,rows:list<array<string,mixed>>} */
     private function contractExpiryReport(int $storeId, int $limit, int $offset, int $organizationId, int $companyId): array
     {
-        $rows = DB::table('enterprise_procurement_contracts as contracts')
+        $query = DB::table('enterprise_procurement_contracts as contracts')
             ->join('enterprise_suppliers as suppliers', 'suppliers.id', '=', 'contracts.supplier_id')
             ->where('contracts.organization_id', $organizationId)
             ->where('contracts.company_id', $companyId)
@@ -3317,9 +3317,11 @@ final class ProcurementCompletionManager
             })
             ->whereIn('contracts.status', ['active', 'draft'])
             ->orderBy('contracts.ends_on')
+            ->orderBy('contracts.id')
             ->offset($offset)
-            ->limit($limit)
-            ->get([
+            ->limit($limit);
+
+        $columns = [
                 'contracts.contract_number',
                 'suppliers.code as supplier_reference',
                 'contracts.status',
@@ -3330,8 +3332,13 @@ final class ProcurementCompletionManager
                 'contracts.committed_value',
                 'contracts.quantity_ceiling',
                 'contracts.committed_quantity',
-            ])
-            ->map(function ($row): array {
+        ];
+
+        // Use exactly one financial projection for both the first read and
+        // the final scoped read; never compare a count while returning stale
+        // ceiling, currency, commitment or supplier-reference values.
+        $toRows = static function ($records): array {
+            return $records->map(static function ($row): array {
                 $status = $row->status === 'active'
                     && (string) $row->ends_on < now()->toDateString()
                         ? 'expired'
@@ -3349,8 +3356,18 @@ final class ProcurementCompletionManager
                     'quantity_ceiling' => $row->quantity_ceiling,
                     'committed_quantity' => $row->committed_quantity,
                 ];
-            })
-            ->all();
+            })->all();
+        };
+
+        $rows = $toRows($query->get($columns));
+        // Another store can gain this supplier after the first SELECT but
+        // before the report/BI bridge returns private financial values.
+        // A second identical joined, bounded query must still match exactly.
+        abort_unless(
+            $toRows($query->get($columns)) === $rows,
+            404,
+            'Procurement contract expiry report scope or financial snapshot changed during read.',
+        );
 
         return [
             'columns' => [
