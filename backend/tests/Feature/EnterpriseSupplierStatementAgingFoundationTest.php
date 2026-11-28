@@ -975,6 +975,89 @@ final class EnterpriseSupplierStatementAgingFoundationTest extends TestCase
         }
     }
 
+    public function test_supplier_aging_denies_late_same_store_legal_profile_edits_in_ar_and_en(): void
+    {
+        $this->enableProcurement();
+        [$actor, $store, $context] = $this->scopedUser($this->allPermissions(), 'SAGE-PROFILE-RACE');
+        [, $warehouse] = $this->stockTarget($store, 'SAGE-PROFILE-SKU');
+        $receipt = $this->postedReceipt(
+            $actor, $context, $warehouse, 'SAGE-PROFILE-SUP', 'SAGE-PROFILE-SKU', 1,
+        );
+        $invoices = app(PurchaseInvoiceHandoffManager::class);
+        $invoice = $invoices->createFromPostedReceipt($actor, $context, $receipt->id, [
+            'supplier_invoice_number' => 'SAGE-PROFILE-INV',
+            'invoice_date' => '2026-10-01',
+            'due_date' => '2026-10-15',
+            'lines' => [[
+                'goods_receipt_line_id' => $receipt->lines()->firstOrFail()->id,
+                'quantity' => 1,
+            ]],
+        ]);
+        $invoices->handoff($actor, $context, $invoice->id);
+
+        $supplierId = (int) $receipt->supplier_id;
+        $manager = app(SupplierStatementAgingManager::class);
+        $read = static fn (): array => $manager->aging(
+            $actor, $context, $supplierId,
+            ['as_of' => '2026-10-16', 'currency_code' => 'KWD'],
+        );
+        $armed = false;
+        $changed = false;
+        $nextName = '';
+        DB::listen(static function ($query) use (&$armed, &$changed, &$nextName, $supplierId): void {
+            $sql = strtolower(ltrim((string) $query->sql));
+            if (! $armed || $changed || ! str_starts_with($sql, 'select')
+                || ! str_contains($sql, 'enterprise_purchase_invoices')) {
+                return;
+            }
+
+            // Interleave a persisted same-store supplier change AFTER the
+            // single financial aggregate, before the report returns its
+            // originally hydrated supplier object.
+            $armed = false;
+            $changed = true;
+            DB::table('enterprise_suppliers')
+                ->where('id', $supplierId)
+                ->update(['name_en' => $nextName]);
+        });
+
+        foreach (['ar', 'en'] as $locale) {
+            app()->setLocale($locale);
+            $originalName = 'SAGE-PROFILE-ORIGINAL';
+            DB::table('enterprise_suppliers')->where('id', $supplierId)
+                ->update(['name_en' => $originalName]);
+            $positive = $read();
+            $this->assertSame($originalName, $positive['supplier']->name_en);
+            $this->assertSame('1.250', $positive['gross_exposure']);
+
+            $auditBefore = DB::table('audit_logs')->count();
+            $invoiceBefore = DB::table('enterprise_purchase_invoices')->count();
+            $nextName = 'SAGE-PROFILE-REVISED-'.strtoupper($locale);
+            $changed = false;
+            $armed = true;
+
+            try {
+                $read();
+                $this->fail('Aging must not return stale supplier identity alongside financial totals.');
+            } catch (HttpExceptionInterface $exception) {
+                $this->assertSame(404, $exception->getStatusCode());
+            } finally {
+                $armed = false;
+            }
+
+            $this->assertTrue($changed, 'The supplier edit must run after the financial aggregate.');
+            $this->assertDatabaseHas('enterprise_suppliers', [
+                'id' => $supplierId, 'name_en' => $nextName,
+            ]);
+            $this->assertSame($auditBefore, DB::table('audit_logs')->count());
+            $this->assertSame($invoiceBefore, DB::table('enterprise_purchase_invoices')->count());
+
+            $refreshed = $read();
+            $this->assertSame($nextName, $refreshed['supplier']->name_en);
+            $this->assertSame('1.250', $refreshed['gross_exposure']);
+        }
+    }
+
     public function test_aging_reads_do_not_require_finance_or_treasury_modules(): void
     {
         $this->enableProcurement();

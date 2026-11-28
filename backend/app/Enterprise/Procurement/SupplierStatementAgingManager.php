@@ -192,9 +192,15 @@ SQL, [
             ],
         ];
 
-        // Never return financial exposure for a supplier that left the
-        // authorized store while the atomic aggregate was being fetched.
-        $this->findVisibleSupplier($scope, $supplierId);
+        // Financial totals must not be labeled with a stale supplier legal,
+        // tax or business profile. Visibility alone misses same-store edits
+        // after the first supplier SELECT. Recheck the complete raw supplier
+        // projection without changing the single-query invoice aggregate.
+        $currentSupplier = $this->findVisibleSupplier($scope, $supplierId);
+        abort_unless(
+            $currentSupplier->getRawOriginal() === $supplier->getRawOriginal(),
+            404,
+        );
         // Reauthorize the current persisted actor after the aggregate query.
         // A permission revoked during the report must not return stale money.
         $this->authorizedScope($actor, $context);
