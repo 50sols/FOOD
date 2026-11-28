@@ -95,6 +95,28 @@ final class ComposerRuntimeContractTest extends TestCase
         }
     }
 
+    public function test_signer_rejects_staged_and_unstaged_non_composer_source_changes(): void
+    {
+        ComposerRuntimeContract::assertCleanTrackedCheckout('');
+        $this->addToAssertionCount(1);
+
+        foreach ([
+            ' M backend/app/Domain/Updater/UpdateManager.php'.PHP_EOL,
+            'M  backend/app/Domain/Updater/UpdateManager.php'.PHP_EOL,
+            'MM backend/routes/web.php'.PHP_EOL,
+            'A  backend/app/NewSource.php'.PHP_EOL,
+            ' D backend/app/ExistingSource.php'.PHP_EOL,
+            'R  backend/app/Old.php -> backend/app/New.php'.PHP_EOL,
+        ] as $porcelainStatus) {
+            try {
+                ComposerRuntimeContract::assertCleanTrackedCheckout($porcelainStatus);
+                $this->fail('Dirty tracked release checkout was accepted.');
+            } catch (RuntimeException $exception) {
+                $this->assertStringContainsString('tracked source modifications', $exception->getMessage());
+            }
+        }
+    }
+
     public function test_signer_requires_exact_committed_composer_json_and_lock_bytes(): void
     {
         $committedJson = '{"require":{"php":"^8.2"},"config":{"sort-packages":true}}'."\n";

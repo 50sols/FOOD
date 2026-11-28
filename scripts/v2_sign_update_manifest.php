@@ -118,6 +118,20 @@ try {
         throw new RuntimeException('Publisher source checkout does not match pinned commit.');
     }
 
+    // A pinned HEAD and byte-identical Composer files are insufficient if
+    // other tracked runtime files are staged or edited in the signing checkout.
+    // Reject both index and working-tree drift before issuing an Ed25519 sidecar.
+    // Untracked release staging artifacts are deliberately not part of this check.
+    $trackedStatus = new Process(
+        ['git', 'status', '--porcelain=v1', '--untracked-files=no'],
+        $repository, $gitEnvironment,
+    );
+    $trackedStatus->run();
+    if (! $trackedStatus->isSuccessful()) {
+        throw new RuntimeException('Publisher cannot verify tracked source checkout.');
+    }
+    ComposerRuntimeContract::assertCleanTrackedCheckout($trackedStatus->getOutput());
+
     // HEAD alone does not attest to the bytes actually read from this checkout.
     // A staged or unstaged Composer edit must not be signed under an unrelated
     // source_commit, even if its production dependency declarations happen to

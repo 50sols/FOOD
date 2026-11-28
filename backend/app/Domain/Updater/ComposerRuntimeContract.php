@@ -52,6 +52,18 @@ final class ComposerRuntimeContract
     }
 
     /**
+     * Git's tracked porcelain status includes staged and unstaged changes,
+     * including deletions, renames, and mode changes. Do not treat a pinned
+     * HEAD as proof of a clean release checkout.
+     */
+    public static function assertCleanTrackedCheckout(string $porcelainStatus): void
+    {
+        if (trim($porcelainStatus) !== '') {
+            throw new RuntimeException('Signer checkout has tracked source modifications.');
+        }
+    }
+
+    /**
      * Refuse dirty Composer source files in a purported exact-source-SHA
      * signing checkout. This is distinct from dependency compatibility:
      * even a harmless whitespace-only modification breaks reproducibility.
