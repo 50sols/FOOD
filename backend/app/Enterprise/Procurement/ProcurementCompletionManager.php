@@ -15,6 +15,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
@@ -3322,22 +3323,22 @@ final class ProcurementCompletionManager
             ->limit($limit);
 
         $columns = [
-                'contracts.contract_number',
-                'suppliers.code as supplier_reference',
-                'contracts.status',
-                'contracts.currency_code as currency',
-                'contracts.starts_on',
-                'contracts.ends_on',
-                'contracts.value_ceiling',
-                'contracts.committed_value',
-                'contracts.quantity_ceiling',
-                'contracts.committed_quantity',
+            'contracts.contract_number',
+            'suppliers.code as supplier_reference',
+            'contracts.status',
+            'contracts.currency_code as currency',
+            'contracts.starts_on',
+            'contracts.ends_on',
+            'contracts.value_ceiling',
+            'contracts.committed_value',
+            'contracts.quantity_ceiling',
+            'contracts.committed_quantity',
         ];
 
         // Use exactly one financial projection for both the first read and
         // the final scoped read; never compare a count while returning stale
         // ceiling, currency, commitment or supplier-reference values.
-        $toRows = static function ($records): array {
+        $toRows = static function (Collection $records): array {
             return $records->map(static function ($row): array {
                 $status = $row->status === 'active'
                     && (string) $row->ends_on < now()->toDateString()
