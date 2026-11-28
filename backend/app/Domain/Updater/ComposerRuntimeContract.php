@@ -51,6 +51,22 @@ final class ComposerRuntimeContract
         }
     }
 
+    /**
+     * Refuse dirty Composer source files in a purported exact-source-SHA
+     * signing checkout. This is distinct from dependency compatibility:
+     * even a harmless whitespace-only modification breaks reproducibility.
+     */
+    public static function assertPinnedSourceBytes(
+        string $committedBytes,
+        string $checkoutBytes,
+        string $path,
+    ): void {
+        if ($committedBytes === '' || $checkoutBytes === ''
+            || ! hash_equals(hash('sha256', $committedBytes), hash('sha256', $checkoutBytes))) {
+            throw new RuntimeException('Signer checkout differs from pinned source: '.$path);
+        }
+    }
+
     private static function canonical(mixed $value): mixed
     {
         if (! is_array($value)) {

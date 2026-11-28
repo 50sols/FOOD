@@ -118,6 +118,28 @@ try {
         throw new RuntimeException('Publisher source checkout does not match pinned commit.');
     }
 
+    // HEAD alone does not attest to the bytes actually read from this checkout.
+    // A staged or unstaged Composer edit must not be signed under an unrelated
+    // source_commit, even if its production dependency declarations happen to
+    // compare equal to the supported release. Compare exact Git object bytes
+    // before checking supported-base compatibility or accessing the signer.
+    foreach (['backend/composer.json', 'backend/composer.lock'] as $composerFile) {
+        $pinnedComposerFile = new Process([
+            'git', 'show', $expectedSourceSha.':'.$composerFile,
+        ], $repository, $gitEnvironment);
+        $pinnedComposerFile->run();
+        if (! $pinnedComposerFile->isSuccessful()) {
+            throw new RuntimeException('Pinned Composer source cannot be verified.');
+        }
+        $checkoutComposerFile = file_get_contents($repository.'/'.$composerFile);
+        if (! is_string($checkoutComposerFile)) {
+            throw new RuntimeException('Composer checkout source is unavailable.');
+        }
+        ComposerRuntimeContract::assertPinnedSourceBytes(
+            $pinnedComposerFile->getOutput(), $checkoutComposerFile, $composerFile,
+        );
+    }
+
     // The release builder checks Composer's runtime metadata, but its
     // provenance boolean is not independent evidence for a protected signer.
     // Recheck the same source-base contract before touching the signing key:

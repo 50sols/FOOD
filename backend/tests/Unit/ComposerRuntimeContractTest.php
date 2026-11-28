@@ -95,6 +95,42 @@ final class ComposerRuntimeContractTest extends TestCase
         }
     }
 
+    public function test_signer_requires_exact_committed_composer_json_and_lock_bytes(): void
+    {
+        $committedJson = '{"require":{"php":"^8.2"},"config":{"sort-packages":true}}'."\n";
+        $committedLock = '{"packages":[{"name":"laravel/framework","version":"v12.0.0"}]}'."\n";
+
+        // Both files may be byte-identical on a pinned release checkout.
+        ComposerRuntimeContract::assertPinnedSourceBytes(
+            $committedJson, $committedJson, 'backend/composer.json',
+        );
+        ComposerRuntimeContract::assertPinnedSourceBytes(
+            $committedLock, $committedLock, 'backend/composer.lock',
+        );
+        $this->addToAssertionCount(2);
+    }
+
+    public function test_signer_rejects_dirty_composer_source_even_with_equivalent_semantics(): void
+    {
+        $committedJson = '{"require":{"php":"^8.2"}}'."\n";
+        $dirtyJson = "{\n  \"require\": {\"php\": \"^8.2\"}\n}\n";
+        $committedLock = '{"packages":[{"name":"laravel/framework","version":"v12.0.0"}]}'."\n";
+        $dirtyLock = '{"packages":[{"name":"laravel/framework","version":"v12.0.1"}]}'."\n";
+
+        foreach ([
+            ['backend/composer.json', $committedJson, $dirtyJson],
+            ['backend/composer.lock', $committedLock, $dirtyLock],
+            ['backend/composer.lock', $committedLock, ''],
+        ] as [$path, $pinned, $checkout]) {
+            try {
+                ComposerRuntimeContract::assertPinnedSourceBytes($pinned, $checkout, $path);
+                $this->fail('Uncommitted Composer source accepted: '.$path);
+            } catch (RuntimeException $exception) {
+                $this->assertStringContainsString('differs from pinned source: '.$path, $exception->getMessage());
+            }
+        }
+    }
+
     public function test_signer_rejects_malformed_composer_structures_before_signing(): void
     {
         foreach ([null, [], ['require' => 'not-an-object'], ['config' => []]] as $bad) {
