@@ -87,15 +87,15 @@ class UpdatePackageValidatorTest extends TestCase
 
     public function test_matching_sha_zip_with_encrypted_member_is_not_installable(): void
     {
-        if (! method_exists(\\ZipArchive::class, 'setEncryptionName')) {
+        if (! method_exists(\ZipArchive::class, 'setEncryptionName')) {
             $this->markTestSkipped('This libzip build cannot create encrypted test fixtures.');
         }
 
-        $archive = new \\ZipArchive;
-        $this->assertTrue($archive->open($this->packagePath, \\ZipArchive::CREATE | \\ZipArchive::OVERWRITE) === true);
+        $archive = new \ZipArchive;
+        $this->assertTrue($archive->open($this->packagePath, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) === true);
         $this->assertTrue($archive->addFromString('backend/app/Plain.php', '<?php // plain release'));
         $this->assertTrue($archive->addFromString('backend/app/Encrypted.php', '<?php // encrypted release'));
-        if (! $archive->setEncryptionName('backend/app/Encrypted.php', \\ZipArchive::EM_TRAD_PKWARE, 'fixture-only-password')) {
+        if (! $archive->setEncryptionName('backend/app/Encrypted.php', \ZipArchive::EM_TRAD_PKWARE, 'fixture-only-password')) {
             $archive->close();
             $this->markTestSkipped('This libzip build cannot write encrypted ZIP members.');
         }
