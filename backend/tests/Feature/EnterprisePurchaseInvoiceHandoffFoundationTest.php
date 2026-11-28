@@ -1255,6 +1255,80 @@ final class EnterprisePurchaseInvoiceHandoffFoundationTest extends TestCase
         }
     }
 
+    public function test_invoice_page_refuses_late_same_store_financial_amount_changes_in_ar_and_en(): void
+    {
+        $this->enableProcurement();
+        [$actor, $store, $context] = $this->scopedUser($this->allPermissions(), 'PINV-PAGE-AMOUNT');
+        [, $warehouse] = $this->stockTarget($store, 'PINV-PAGE-AMOUNT-SKU');
+        $manager = app(PurchaseInvoiceHandoffManager::class);
+
+        $armed = false;
+        $changed = false;
+        $targetInvoiceId = null;
+        DB::listen(static function ($query) use (&$armed, &$changed, &$targetInvoiceId): void {
+            $sql = strtolower(ltrim((string) $query->sql));
+            if (! $armed || $changed || $targetInvoiceId === null
+                || ! str_starts_with($sql, 'select')
+                || ! str_contains($sql, 'enterprise_purchase_invoices')
+                || ! str_contains($sql, 'order by')) {
+                return;
+            }
+
+            // Mutate the SAME store's amount immediately after the ordered
+            // page SELECT. Count-only ownership verification would miss it.
+            $armed = false;
+            $changed = true;
+            DB::table('enterprise_purchase_invoices')
+                ->where('id', $targetInvoiceId)
+                ->update(['total_amount' => '9.750']);
+        });
+
+        foreach (['ar', 'en'] as $locale) {
+            app()->setLocale($locale);
+            $receipt = $this->postedReceipt(
+                $actor, $context, $warehouse,
+                'PINV-PAGE-AMOUNT-SUP-'.strtoupper($locale), 'PINV-PAGE-AMOUNT-SKU', 2,
+            );
+            $invoice = $manager->createFromPostedReceipt($actor, $context, $receipt->id, [
+                'supplier_invoice_number' => 'PINV-PAGE-AMOUNT-'.strtoupper($locale),
+                'invoice_date' => '2026-10-16',
+                'lines' => [[
+                    'goods_receipt_line_id' => $receipt->lines()->firstOrFail()->id,
+                    'quantity' => 1,
+                ]],
+            ]);
+            $filter = ['q' => $invoice->invoice_number];
+            $targetInvoiceId = (int) $invoice->id;
+            $this->assertEqualsWithDelta(
+                1.250, (float) $manager->paginate($actor, $context, $filter)->items()[0]->total_amount, 0.000001,
+            );
+
+            $auditBefore = DB::table('audit_logs')->count();
+            $linesBefore = DB::table('enterprise_purchase_invoice_lines')->count();
+            $changed = false;
+            $armed = true;
+            try {
+                $manager->paginate($actor, $context, $filter);
+                $this->fail('A page must never disclose stale invoice totals after same-store financial changes.');
+            } catch (HttpExceptionInterface $exception) {
+                $this->assertSame(404, $exception->getStatusCode());
+            } finally {
+                $armed = false;
+            }
+
+            $this->assertTrue($changed, 'Late edit must occur after the actual ordered invoice SELECT.');
+            $this->assertDatabaseHas('enterprise_purchase_invoices', [
+                'id' => $invoice->id, 'store_id' => $store->id, 'total_amount' => '9.750',
+            ]);
+            $this->assertSame($auditBefore, DB::table('audit_logs')->count());
+            $this->assertSame($linesBefore, DB::table('enterprise_purchase_invoice_lines')->count());
+
+            $refreshed = $manager->paginate($actor, $context, $filter);
+            $this->assertSame(1, $refreshed->total());
+            $this->assertEqualsWithDelta(9.750, (float) $refreshed->items()[0]->total_amount, 0.000001);
+        }
+    }
+
     public function test_three_way_match_page_denies_late_store_transfer_and_view_revocation_in_ar_and_en(): void
     {
         $this->enableProcurement();

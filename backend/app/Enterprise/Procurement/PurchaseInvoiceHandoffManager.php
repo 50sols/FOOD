@@ -91,16 +91,31 @@ final class PurchaseInvoiceHandoffManager
             ->paginate($perPage)
             ->withQueryString();
 
-        // An invoice can be reassigned to a foreign store after the scoped
-        // page SELECT but before this cached financial row is returned. Check
-        // every bounded page ID against CURRENT ownership in one query.
+        // The page SELECT can outlive an invoice's current financial header.
+        // Recheck both present ownership AND every raw amount/status/identity
+        // field for only the bounded (<=100) selected invoice rows. A same-store
+        // total_amount edit still passes a count-only ownership check.
         $pageIds = $page->getCollection()->pluck('id')->all();
         if ($pageIds !== []) {
+            $currentInvoices = $this->visibleQuery($scope)
+                ->whereKey($pageIds)
+                ->get()
+                ->keyBy('id');
             abort_unless(
-                $this->visibleQuery($scope)->whereKey($pageIds)->count() === count($pageIds),
+                $currentInvoices->count() === count($pageIds),
                 404,
                 'Purchase invoice ownership changed during pagination.',
             );
+
+            foreach ($page->getCollection() as $invoice) {
+                $current = $currentInvoices->get($invoice->getKey());
+                abort_unless(
+                    $current instanceof EnterprisePurchaseInvoice
+                        && $current->getRawOriginal() === $invoice->getRawOriginal(),
+                    404,
+                    'Purchase invoice financial snapshot changed during pagination.',
+                );
+            }
         }
 
         // A permission revoked during COUNT/rows/eager loading must not
