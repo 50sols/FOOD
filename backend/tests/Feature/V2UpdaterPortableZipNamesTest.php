@@ -191,11 +191,11 @@ final class V2UpdaterPortableZipNamesTest extends TestCase
                 $member => 'USER-IMAGE-MUST-SURVIVE',
             ]);
             try {
-                (new \\App\\Domain\\Updater\\UpdatePackageValidator)->validate(
+                (new \App\Domain\Updater\UpdatePackageValidator)->validate(
                     $this->manifest($package), '99.0.1', $package,
                 );
                 $this->fail('Checksum-matched root upload member must not verify: '.$member);
-            } catch (\\InvalidArgumentException $exception) {
+            } catch (\InvalidArgumentException $exception) {
                 $this->assertSame('Update archive targets a protected runtime path.', $exception->getMessage());
             }
 
