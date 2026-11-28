@@ -9,6 +9,7 @@ declare(strict_types=1);
  */
 require __DIR__.'/../backend/vendor/autoload.php';
 
+use App\Domain\Updater\ComposerRuntimeContract;
 use App\Domain\Updater\SignedUpdatePublisher;
 use App\Domain\Updater\TrustedUpdateSignatureVerifier;
 use App\Domain\Updater\UpdatePackageManifest;
@@ -116,6 +117,32 @@ try {
     if (! $head->isSuccessful() || trim($head->getOutput()) !== $expectedSourceSha) {
         throw new RuntimeException('Publisher source checkout does not match pinned commit.');
     }
+
+    // The release builder checks Composer's runtime metadata, but its
+    // provenance boolean is not independent evidence for a protected signer.
+    // Recheck the same source-base contract before touching the signing key:
+    // an unchanged composer.lock does NOT prove an unchanged autoloader,
+    // Composer plugin policy, package discovery or vendor layout.
+    $baselineComposer = new Process([
+        'git', 'show', $source['source_base'].':backend/composer.json',
+    ], $repository, $gitEnvironment);
+    $baselineComposer->run();
+    if (! $baselineComposer->isSuccessful()) {
+        throw new RuntimeException('Supported release has no verifiable Composer runtime contract.');
+    }
+    $currentComposerPath = $repository.'/backend/composer.json';
+    if (! is_file($currentComposerPath) || ! is_readable($currentComposerPath)) {
+        throw new RuntimeException('Production Composer runtime contract is unavailable.');
+    }
+    try {
+        $previousComposer = json_decode($baselineComposer->getOutput(), true, 64, JSON_THROW_ON_ERROR);
+        $currentComposer = json_decode(
+            (string) file_get_contents($currentComposerPath), true, 64, JSON_THROW_ON_ERROR,
+        );
+    } catch (JsonException) {
+        throw new RuntimeException('Production Composer runtime contract is invalid.');
+    }
+    ComposerRuntimeContract::assertCompatible($previousComposer, $currentComposer);
 
     $baseline = new Process([
         'git', 'show', $source['source_base'].':backend/composer.lock',
