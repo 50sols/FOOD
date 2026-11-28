@@ -37,11 +37,18 @@ try {
     $zipPath = $options['package'];
     $notesPath = $options['release-notes-file'];
     $outputPath = $options['output'];
+    $expectedSourceSha = getenv('FOODEX_UPDATE_EXPECTED_SOURCE_SHA');
+    $provenancePath = dirname($zipPath).'/FOODEX-Update.json';
+    if (basename($zipPath) !== 'FOODEX-Update.zip'
+        || ! is_string($expectedSourceSha)
+        || preg_match('/\A[a-f0-9]{40}\z/D', $expectedSourceSha) !== 1) {
+        throw new RuntimeException('Publisher source SHA is not pinned.');
+    }
     if (! is_file($zipPath) || ! is_readable($zipPath)
         || ! is_file($notesPath) || ! is_readable($notesPath)) {
         throw new RuntimeException('Package or release notes are unavailable.');
     }
-    foreach ([$zipPath, $notesPath, $outputPath] as $path) {
+    foreach ([$zipPath, $notesPath, $provenancePath, $outputPath] as $path) {
         for ($candidate = $path; ; $candidate = dirname($candidate)) {
             if (is_link($candidate)) {
                 throw new RuntimeException('Publisher paths may not use symlinks.');
@@ -64,6 +71,34 @@ try {
     $notes = file_get_contents($notesPath);
     if (! is_string($sha) || ! is_string($notes) || strlen($notes) > 5000) {
         throw new RuntimeException('Release inputs cannot be read or exceed limits.');
+    }
+
+    // Ed25519 authenticates bytes, not an unverified Composer/vendor baseline.
+    // A diagnostic ZIP built against legacy v1.0.125 (no tracked composer.lock)
+    // must never become a trusted production Upgrade package by signing alone.
+    if (! is_file($provenancePath) || ! is_readable($provenancePath)) {
+        throw new RuntimeException('Publisher source provenance is missing.');
+    }
+    try {
+        $source = json_decode((string) file_get_contents($provenancePath), true, 32, JSON_THROW_ON_ERROR);
+    } catch (JsonException) {
+        throw new RuntimeException('Publisher source provenance is invalid.');
+    }
+    if (! is_array($source)
+        || ($source['available'] ?? null) !== true
+        || ($source['requires_full_redeploy'] ?? null) !== false
+        || ($source['composer_production_lock_verified'] ?? null) !== true
+        || ($source['package'] ?? null) !== basename($zipPath)
+        || ($source['target_version'] ?? null) !== $options['target-version']
+        || ($source['minimum_current_version'] ?? null) !== $options['minimum-current-version']
+        || ($source['contains_migrations'] ?? null) !== ($options['contains-migrations'] === '1')
+        || ($source['release_notes'] ?? null) !== $notes
+        || ! is_string($source['sha256'] ?? null)
+        || ! hash_equals($sha, $source['sha256'])
+        || ($source['source_commit'] ?? null) !== $expectedSourceSha
+        || ! is_string($source['source_base'] ?? null)
+        || preg_match('/\A[a-f0-9]{40}\z/D', $source['source_base']) !== 1) {
+        throw new RuntimeException('Publisher lacks verified production source compatibility.');
     }
 
     $manifest = new UpdatePackageManifest(

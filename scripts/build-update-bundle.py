@@ -1403,6 +1403,10 @@ def main() -> int:
             },
             "requires_full_redeploy": False,
             "reason": None,
+            # False for historic v1.0.125: no tracked composer.lock baseline.
+            # CI may test the unsigned ZIP, but the production signer refuses
+            # vendor/ compatibility that cannot be proven from source.
+            "composer_production_lock_verified": lock_verified,
             "release_notes": args.release_notes,
             "dashboard_fields": {
                 "target_version": args.target_version,
