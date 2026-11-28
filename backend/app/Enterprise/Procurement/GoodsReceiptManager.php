@@ -126,10 +126,16 @@ final class GoodsReceiptManager
             'lines' => fn ($query) => $query->orderBy('line_no'),
         ]);
 
-        // A store/organization transfer can occur between the scoped initial
-        // SELECT and the supplier, PO and financial line queries. Do not return
-        // the old store's receipt header or costs after ownership has moved.
-        $this->findVisible($scope, $receiptId);
+        // A store/organization transfer OR a same-store status/currency or
+        // source-header edit can occur while supplier, PO and financial lines
+        // are loading. Re-scoping alone would miss the latter and return a
+        // stale receipt snapshot even though its ownership is unchanged.
+        $currentReceipt = $this->findVisible($scope, $receiptId);
+        abort_unless(
+            $currentReceipt->getRawOriginal() === $receipt->getRawOriginal(),
+            404,
+            'Goods receipt header changed during detail loading.',
+        );
 
         // Permission or account state can also change while loading supplier
         // and financial lines. Reauthorize the persisted original principal
