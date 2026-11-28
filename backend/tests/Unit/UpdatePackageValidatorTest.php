@@ -292,6 +292,10 @@ class UpdatePackageValidatorTest extends TestCase
             'backend/.ENV.production' => 'protected runtime path',
             'backend/.env.example/child.php' => 'protected runtime path',
             '.env.local' => 'protected runtime path',
+            'backend/public/uploads/avatar.jpg' => 'protected runtime path',
+            'backend/public/UPLOADS/invoice.pdf' => 'protected runtime path',
+            'public/uploads/customer.csv' => 'protected runtime path',
+            'public/Uploads' => 'protected runtime path',
             'backend/storage/app/private/customer.csv' => 'protected runtime path',
             'backend/vendor/autoload.php' => 'protected runtime path',
             'backend/.git/config' => 'protected runtime path',
@@ -356,6 +360,8 @@ class UpdatePackageValidatorTest extends TestCase
             'backend/public/index.php',
             'backend/public/.htaccess',
             'assets/app.css',
+            'backend/public/assets/app.css',
+            'public/assets/app.css',
             'backend/app/Release.php',
         ]);
 

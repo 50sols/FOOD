@@ -987,6 +987,13 @@ final class LaravelUpdateRuntime implements UpdateRuntime
         // Never stage server-executable scripts or handler configuration
         // there, including Apache multi-extension names like foo.php.jpg.
         // Laravel's own backend/public/index.php remains a valid release file.
+        // Public upload trees are persistent tenant/user data, never release
+        // targets, even when a coherent ZIP was signed outside our publisher.
+        // Keep this consistent with Verify Package and Python safe_path.
+        if (preg_match('#^(?:backend/)?public/uploads(?:/|$)#i', $normalized) === 1) {
+            throw new RuntimeException('Update archive targets a protected runtime path.');
+        }
+
         $staticMirror = preg_match('#^(assets|brand|demo|preview)/#i', $normalized) === 1;
         $laravelPublic = preg_match('#^backend/public/#i', $normalized) === 1;
         // Keep Laravel's exact front controller and root rewrite config.

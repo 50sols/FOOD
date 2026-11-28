@@ -22,7 +22,7 @@ final class V2UpdateDotenvArchiveGuardTest extends TestCase
         parent::tearDown();
     }
 
-    public function test_live_dotenv_and_case_alias_runtime_files_fail_at_zip_preflight(): void
+    public function test_live_dotenv_uploads_and_case_alias_runtime_files_fail_at_zip_preflight(): void
     {
         $runtime = app(LaravelUpdateRuntime::class);
 
@@ -38,6 +38,10 @@ final class V2UpdateDotenvArchiveGuardTest extends TestCase
             'backend/config/.env.production',
             'backend/.env.production/private.php',
             'backend/.env.production.example/private.php',
+            'backend/public/uploads/avatar.jpg',
+            'backend/public/UPLOADS/invoice.pdf',
+            'public/uploads/customer.csv',
+            'public/Uploads',
             'backend/Storage/app/private/credentials.json',
             'backend/VENDOR/autoload.php',
             'backend/.GIT/config',
@@ -66,6 +70,8 @@ final class V2UpdateDotenvArchiveGuardTest extends TestCase
             'backend/.env.production.example',
             'backend/.env.testing.example',
             'backend/app/Example.php',
+            'backend/public/assets/app.css',
+            'public/assets/app.css',
         ]);
 
         // Exercise the real archive reader and preflight rather than only a
