@@ -173,13 +173,16 @@ final class GoodsReceiptManager
                 ->unique()
                 ->values();
 
-            $visibleWarehouseCount = Warehouse::query()
+            // Hold the actual warehouse rows through the transaction. A
+            // count alone does not lock receiving eligibility on MySQL.
+            $visibleWarehouseIds = Warehouse::query()
                 ->whereIn('id', $warehouseIds->all())
                 ->where('store_id', $scope->storeId)
                 ->where('is_active', true)
-                ->count();
+                ->lockForUpdate()
+                ->pluck('id');
 
-            if ($visibleWarehouseCount !== $warehouseIds->count()) {
+            if ($visibleWarehouseIds->count() !== $warehouseIds->count()) {
                 throw ValidationException::withMessages([
                     'lines' => ['Every receiving warehouse must be active in the authorized store.'],
                 ]);
@@ -212,6 +215,21 @@ final class GoodsReceiptManager
             // Supplier reassignment is independent of PO ownership. Recheck
             // live supplier eligibility after quantity and warehouse reads.
             $this->visibleOrderQuery($scope)->whereKey($orderId)->firstOrFail();
+
+            // The quantity aggregation and supplier/permission rechecks run
+            // after initial warehouse eligibility. Even on a backend that
+            // does not enforce FOR UPDATE (SQLite), refuse a late inactive or
+            // reparented receiving warehouse before writing a draft GRN.
+            $currentWarehouseCount = Warehouse::query()
+                ->whereIn('id', $warehouseIds->all())
+                ->where('store_id', $scope->storeId)
+                ->where('is_active', true)
+                ->count();
+            if ($currentWarehouseCount !== $warehouseIds->count()) {
+                throw ValidationException::withMessages([
+                    'lines' => ['Every receiving warehouse must be active in the authorized store.'],
+                ]);
+            }
 
             $publicId = (string) Str::uuid();
             $receipt = EnterpriseGoodsReceipt::query()->create([

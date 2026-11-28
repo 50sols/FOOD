@@ -8,6 +8,7 @@ use App\Enterprise\Modules\ModuleLifecycleManager;
 use App\Enterprise\Modules\ModuleRegistry;
 use App\Enterprise\Modules\ModuleState;
 use App\Enterprise\Organization\OrganizationHierarchyService;
+use App\Enterprise\Procurement\GoodsReceiptManager;
 use App\Enterprise\Procurement\ProcurementCompletionManager;
 use App\Enterprise\Procurement\PurchaseOrderManager;
 use App\Enterprise\Procurement\PurchaseRequestManager;
@@ -3951,6 +3952,83 @@ final class EnterpriseProcurementCompletionTest extends TestCase
 
         $this->assertSame(2, DB::table('enterprise_purchase_orders')->count());
         $this->assertSame(0, DB::table('enterprise_purchase_invoices')->count());
+    }
+
+    public function test_grn_create_rejects_warehouse_disabled_after_quantity_aggregation_in_ar_and_en(): void
+    {
+        $this->enableProcurement();
+        [$actor, $store, $context] = $this->scopedUser(
+            $this->allPermissions(), 'P135-GRN-LATE-WH',
+        );
+        $supplier = app(SupplierDirectory::class)->create($actor, $context, [
+            'scope_type' => 'store',
+            'code' => 'P135-GRN-LATE-SUP',
+            'name_en' => 'Late warehouse supplier',
+        ]);
+        $order = $this->approvedOrder($actor, $context, $supplier->id, 5, 1.250);
+        app(PurchaseOrderManager::class)->issue($actor, $context, $order->id);
+        $lineId = $order->lines()->firstOrFail()->id;
+        $warehouseId = (int) DB::table('warehouses')->insertGetId([
+            'store_id' => $store->id,
+            'code' => 'P135-GRN-LATE-WH',
+            'name' => 'Receiving warehouse',
+            'is_active' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $manager = app(GoodsReceiptManager::class);
+        $armed = false;
+        $interleaved = false;
+
+        DB::listen(static function ($query) use ($warehouseId, &$armed, &$interleaved): void {
+            $sql = strtolower((string) $query->sql);
+            if (! $armed || $interleaved
+                || ! str_contains($sql, 'enterprise_goods_receipt_lines')
+                || ! str_contains($sql, 'received_total')) {
+                return;
+            }
+
+            // Persist deactivation AFTER the quantity aggregate returns,
+            // when the earlier warehouse eligibility read was already done.
+            $armed = false;
+            $interleaved = true;
+            DB::table('warehouses')->where('id', $warehouseId)
+                ->update(['is_active' => false]);
+        });
+
+        $attributes = ['lines' => [[
+            'purchase_order_line_id' => $lineId,
+            'warehouse_id' => $warehouseId,
+            'quantity' => 1,
+        ]]];
+        $auditBefore = DB::table('audit_logs')->count();
+
+        foreach (['ar', 'en'] as $locale) {
+            app()->setLocale($locale);
+            $armed = true;
+            $interleaved = false;
+
+            try {
+                $manager->createFromIssuedOrder($actor, $context, $order->id, $attributes);
+                $this->fail('A receiving warehouse disabled after aggregation must not create a GRN.');
+            } catch (ValidationException $exception) {
+                $this->assertTrue($interleaved, 'Late warehouse deactivation must happen after aggregate SELECT.');
+                $this->assertArrayHasKey('lines', $exception->errors());
+            }
+
+            $this->assertDatabaseMissing('enterprise_goods_receipts', [
+                'purchase_order_id' => $order->id,
+            ]);
+            $this->assertSame($auditBefore, DB::table('audit_logs')->count());
+            $this->assertSame(0, DB::table('stock_movements')->count());
+        }
+
+        // The deterministic mutation is rolled back with the rejected GRN;
+        // an eligible live warehouse must still permit the normal path.
+        $this->assertDatabaseHas('warehouses', ['id' => $warehouseId, 'is_active' => true]);
+        $receipt = $manager->createFromIssuedOrder($actor, $context, $order->id, $attributes);
+        $this->assertSame('draft', $receipt->status);
+        $this->assertSame($warehouseId, (int) $receipt->lines()->firstOrFail()->warehouse_id);
     }
 
     public function test_ordered_not_received_kpi_counts_partial_posted_grns_without_multiplying_po_lines(): void
