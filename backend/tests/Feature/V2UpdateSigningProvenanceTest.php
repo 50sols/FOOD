@@ -11,8 +11,11 @@ use ZipArchive;
 class V2UpdateSigningProvenanceTest extends TestCase
 {
     private string $dir;
+
     private string $zip;
+
     private string $secret;
+
     private string $public;
 
     private string $currentHead;

@@ -5,6 +5,7 @@ namespace Tests\Unit;
 use App\Domain\Updater\SignedUpdateEnvelope;
 use App\Domain\Updater\TrustedUpdateSignatureVerifier;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Process\Process;
 use ZipArchive;
 
 final class SignedUpdatePublisherCliTest extends TestCase
@@ -150,12 +151,41 @@ final class SignedUpdatePublisherCliTest extends TestCase
     private function runPublisher(string $package, string $output, string $migrations, ?string $pair = null): int
     {
         $notes = $this->directory.'/notes.txt';
-        file_put_contents($notes, 'Safe test release notes.');
+        $releaseNotes = 'Safe test release notes.';
+        $this->assertNotFalse(file_put_contents($notes, $releaseNotes));
+
+        // Positive cases must satisfy the same trusted source and vendor
+        // provenance gate as a real signer. Negative cases then reach the
+        // archive/migration validator rather than failing on missing metadata.
+        $canonicalPackage = $this->directory.'/FOODEX-Update.zip';
+        $this->assertTrue(copy($package, $canonicalPackage));
+        $head = new Process(['git', 'rev-parse', 'HEAD'], dirname(__DIR__, 3));
+        $head->mustRun();
+        $sourceSha = trim($head->getOutput());
+        $this->assertMatchesRegularExpression('/\\A[a-f0-9]{40}\\z/D', $sourceSha);
+        $provenance = [
+            'available' => true,
+            'requires_full_redeploy' => false,
+            'composer_production_lock_verified' => true,
+            'package' => 'FOODEX-Update.zip',
+            'target_version' => '2.0.0',
+            'minimum_current_version' => '1.0.0',
+            'sha256' => hash_file('sha256', $canonicalPackage),
+            'contains_migrations' => $migrations === '1',
+            'release_notes' => $releaseNotes,
+            'source_commit' => $sourceSha,
+            'source_base' => $sourceSha,
+        ];
+        $this->assertNotFalse(file_put_contents(
+            $this->directory.'/FOODEX-Update.json',
+            json_encode($provenance, JSON_THROW_ON_ERROR),
+        ));
+
         $pair ??= sodium_crypto_sign_keypair();
         $script = dirname(__DIR__, 3).'/scripts/v2_sign_update_manifest.php';
         $args = [
             PHP_BINARY, $script,
-            '--package='.$package,
+            '--package='.$canonicalPackage,
             '--target-version=2.0.0',
             '--minimum-current-version=1.0.0',
             '--release-notes-file='.$notes,
@@ -166,6 +196,7 @@ final class SignedUpdatePublisherCliTest extends TestCase
         $env = array_merge(getenv(), [
             'FOODEX_UPDATE_SIGNING_KEY_ID' => 'test-key',
             'FOODEX_UPDATE_SIGNING_SECRET_KEY_B64' => base64_encode(sodium_crypto_sign_secretkey($pair)),
+            'FOODEX_UPDATE_EXPECTED_SOURCE_SHA' => $sourceSha,
         ]);
         $process = proc_open(
             $command,
