@@ -84,9 +84,9 @@ class UpdateManagerTest extends TestCase
                 // Replace the file with a different, still valid ZIP while
                 // the fake backup is running; its old signature no longer
                 // authenticates the bytes that would reach extraction.
-                $replacement = new \\ZipArchive;
+                $replacement = new \ZipArchive;
                 $this->assertTrue($replacement->open(
-                    $this->packagePath, \\ZipArchive::CREATE | \\ZipArchive::OVERWRITE
+                    $this->packagePath, \ZipArchive::CREATE | \ZipArchive::OVERWRITE
                 ) === true);
                 $this->assertTrue($replacement->addFromString('release-notes.txt', 'UNSIGNED REPLACEMENT'));
                 $this->assertTrue($replacement->close());
