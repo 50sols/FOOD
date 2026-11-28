@@ -915,6 +915,108 @@ final class EnterprisePurchaseOrderFoundationTest extends TestCase
         }
     }
 
+    public function test_purchase_order_page_refuses_late_same_store_financial_status_drift_in_ar_and_en(): void
+    {
+        [$actor, , $context] = $this->scopedUser($this->allPermissions(), 'PO-LIVE-PAGE-STATUS');
+        $orders = app(PurchaseOrderManager::class);
+
+        $armed = false;
+        $changed = false;
+        $targetOrderId = null;
+        DB::listen(static function ($query) use (&$armed, &$changed, &$targetOrderId): void {
+            $sql = strtolower((string) $query->sql);
+            if (! $armed || $changed || $targetOrderId === null
+                || ! str_contains($sql, 'select')
+                || ! str_contains($sql, 'enterprise_purchase_orders')
+                || ! str_contains($sql, 'order by')
+                || str_contains($sql, 'count(')) {
+                return;
+            }
+
+            // Persist a legal same-store state change after the actual
+            // ordered financial page SELECT but before its response.
+            $armed = false;
+            $changed = true;
+            DB::table('enterprise_purchase_orders')->where('id', $targetOrderId)
+                ->update(['status' => 'issued']);
+        });
+
+        foreach (['ar', 'en'] as $locale) {
+            app()->setLocale($locale);
+            $order = $this->approvedOrder($actor, $context, 'PO-LATE-STATUS-'.strtoupper($locale));
+            $filter = ['q' => $order->order_number];
+            $this->assertSame('draft', $orders->paginate($actor, $context, $filter)->items()[0]->status);
+            $auditBefore = DB::table('audit_logs')->count();
+            $linesBefore = DB::table('enterprise_purchase_order_lines')->count();
+
+            $targetOrderId = (int) $order->id;
+            $armed = true;
+            $changed = false;
+            try {
+                $orders->paginate($actor, $context, $filter);
+                $this->fail('A same-store financial PO state change must reject its stale page snapshot.');
+            } catch (HttpException $exception) {
+                $this->assertTrue($changed, 'The DB change must happen after the real ordered page SELECT.');
+                $this->assertSame(404, $exception->getStatusCode());
+            }
+
+            $this->assertSame('issued', $orders->paginate($actor, $context, $filter)->items()[0]->status);
+            $this->assertSame($auditBefore, DB::table('audit_logs')->count());
+            $this->assertSame($linesBefore, DB::table('enterprise_purchase_order_lines')->count());
+        }
+    }
+
+    public function test_purchase_order_detail_refuses_late_same_store_line_price_drift_in_ar_and_en(): void
+    {
+        [$actor, , $context] = $this->scopedUser($this->allPermissions(), 'PO-LIVE-DETAIL-PRICE');
+        $orders = app(PurchaseOrderManager::class);
+
+        $armed = false;
+        $changed = false;
+        $targetLineId = null;
+        DB::listen(static function ($query) use (&$armed, &$changed, &$targetLineId): void {
+            $sql = strtolower((string) $query->sql);
+            if (! $armed || $changed || $targetLineId === null
+                || ! str_contains($sql, 'select')
+                || ! str_contains($sql, 'enterprise_purchase_order_lines')) {
+                return;
+            }
+
+            // Modify the independently mutable source line just AFTER
+            // Eloquent hydrates its old price, while remaining in the store.
+            $armed = false;
+            $changed = true;
+            DB::table('enterprise_purchase_order_lines')->where('id', $targetLineId)
+                ->update(['unit_price' => 77.250]);
+        });
+
+        foreach (['ar', 'en'] as $locale) {
+            app()->setLocale($locale);
+            $order = $this->approvedOrder($actor, $context, 'PO-LATE-PRICE-'.strtoupper($locale));
+            $this->assertCount(1, $orders->detail($actor, $context, $order->id)->lines);
+            $targetLineId = (int) $order->lines->first()->id;
+            $auditBefore = DB::table('audit_logs')->count();
+            $lineCount = DB::table('enterprise_purchase_order_lines')->count();
+            $armed = true;
+            $changed = false;
+
+            try {
+                $orders->detail($actor, $context, $order->id);
+                $this->fail('A same-store price change after line SELECT must reject stale PO detail.');
+            } catch (HttpException $exception) {
+                $this->assertTrue($changed, 'The price mutation must happen after the real lines SELECT.');
+                $this->assertSame(404, $exception->getStatusCode());
+            }
+
+            $this->assertSame(
+                '77.250',
+                $orders->detail($actor, $context, $order->id)->lines->first()->unit_price,
+            );
+            $this->assertSame($auditBefore, DB::table('audit_logs')->count());
+            $this->assertSame($lineCount, DB::table('enterprise_purchase_order_lines')->count());
+        }
+    }
+
     public function test_purchase_order_pagination_rechecks_permission_after_rows_when_revoked_midquery_in_ar_and_en(): void
     {
         [$actor, , $context] = $this->scopedUser($this->allPermissions(), 'PO-MIDQUERY-DENY');

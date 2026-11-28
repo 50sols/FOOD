@@ -67,17 +67,28 @@ final class PurchaseOrderManager
             ->paginate($perPage)
             ->withQueryString();
 
-        // Supplier hydration and page selection are separate queries. A PO
-        // transferred to a different store after the scoped row SELECT must
-        // not be returned as a cached former-store financial record. Confirm
-        // every bounded page ID remains visible without N+1 queries.
-        $pageIds = $orders->getCollection()->pluck('id')->all();
+        // The page SELECT, supplier hydration and final authorizer query
+        // happen separately. Count-only validation misses a same-store
+        // change in PO status, currency, supplier or financial fields.
+        // Re-read the bounded 100-row page under the same scope and compare
+        // complete persisted snapshots without one query per order.
+        $pageOrders = $orders->getCollection();
+        $pageIds = $pageOrders->pluck('id')->all();
         if ($pageIds !== []) {
+            $current = $this->visibleWithSupplier($scope)->whereKey($pageIds)->get()->keyBy('id');
             abort_unless(
-                $this->visibleWithSupplier($scope)->whereKey($pageIds)->count() === count($pageIds),
+                $current->count() === count($pageIds),
                 404,
                 'Purchase order ownership changed during pagination.',
             );
+            foreach ($pageOrders as $order) {
+                $latest = $current->get($order->id);
+                abort_unless(
+                    $latest !== null && $latest->getRawOriginal() === $order->getRawOriginal(),
+                    404,
+                    'Purchase order financial snapshot changed during pagination.',
+                );
+            }
         }
 
         // The COUNT, page SELECT and eager-loaded supplier rows are separate
@@ -104,10 +115,41 @@ final class PurchaseOrderManager
                 'lines' => fn ($query) => $query->orderBy('line_no'),
             ]);
 
-        // A purchase order can move stores between the scoped header SELECT
-        // and the separate supplier/request/line reads. Never return stale
-        // financial or supplier detail to its former owner after reassignment.
-        $this->visibleWithSupplier($scope)->whereKey($orderId)->firstOrFail();
+        // An order can move stores OR change its status/financial fields
+        // after its header and separately writable priced lines were read.
+        // Rehydrate the complete scoped detail once more and compare the
+        // persisted header, supplier, request and every line before return.
+        $currentOrder = $this->visibleWithSupplier($scope)
+            ->with([
+                'supplier:id,code,name_en,name_ar,status',
+                'purchaseRequest:id,request_number,status',
+                'lines' => fn ($query) => $query->orderBy('line_no'),
+            ])
+            ->whereKey($orderId)
+            ->firstOrFail();
+
+        abort_unless(
+            $currentOrder->getRawOriginal() === $order->getRawOriginal()
+                && $currentOrder->supplier?->getRawOriginal() === $order->supplier?->getRawOriginal()
+                && $currentOrder->purchaseRequest?->getRawOriginal() === $order->purchaseRequest?->getRawOriginal(),
+            404,
+            'Purchase order financial or supplier snapshot changed during detail read.',
+        );
+
+        $currentLines = $currentOrder->lines->keyBy('id');
+        abort_unless(
+            $currentLines->count() === $order->lines->count(),
+            404,
+            'Purchase order line set changed during detail read.',
+        );
+        foreach ($order->lines as $line) {
+            $latest = $currentLines->get($line->id);
+            abort_unless(
+                $latest !== null && $latest->getRawOriginal() === $line->getRawOriginal(),
+                404,
+                'Purchase order line financial snapshot changed during detail read.',
+            );
+        }
 
         // The relationship queries and second store check can run after a
         // persisted VIEW revocation. Re-read the same original active actor's
