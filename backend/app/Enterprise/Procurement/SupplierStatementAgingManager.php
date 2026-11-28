@@ -74,15 +74,26 @@ final class SupplierStatementAgingManager
             ->withQueryString();
 
         // The hydrated page may outlive the scoped SELECT. Recheck the
-        // complete supplier, store, status, date and currency predicates for
-        // its bounded (<=100) row IDs before exposing invoice financials.
-        // Never return a cached row transferred to another store mid-read.
+        // complete supplier/store/status/date/currency predicates AND every
+        // returned financial attribute of the bounded (<=100) invoice rows.
+        // A matching ID count alone cannot detect late amount/currency edits.
         $pageIds = $page->getCollection()->pluck('id')->all();
         if ($pageIds !== []) {
-            abort_unless(
-                (clone $visibleInvoices)->whereIn('id', $pageIds)->count() === count($pageIds),
-                404,
-            );
+            $currentInvoices = (clone $visibleInvoices)
+                ->whereIn('id', $pageIds)
+                ->get()
+                ->keyBy('id');
+
+            abort_unless($currentInvoices->count() === count($pageIds), 404);
+
+            foreach ($page->getCollection() as $invoice) {
+                $current = $currentInvoices->get($invoice->getKey());
+                abort_unless(
+                    $current instanceof EnterprisePurchaseInvoice
+                        && $current->getRawOriginal() === $invoice->getRawOriginal(),
+                    404,
+                );
+            }
         }
 
         // The supplier could transfer to a different store after the first

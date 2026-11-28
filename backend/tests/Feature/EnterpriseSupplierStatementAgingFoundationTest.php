@@ -798,6 +798,84 @@ final class EnterpriseSupplierStatementAgingFoundationTest extends TestCase
         }
     }
 
+    public function test_statement_denies_late_financial_projection_drift_in_ar_and_en(): void
+    {
+        $this->enableProcurement();
+        [$actor, $store, $context] = $this->scopedUser($this->allPermissions(), 'SAGE-LATE-FINANCE');
+        [, $warehouse] = $this->stockTarget($store, 'SAGE-LATE-FINANCE-SKU');
+        $receipt = $this->postedReceipt(
+            $actor, $context, $warehouse, 'SAGE-LATE-FINANCE-SUP', 'SAGE-LATE-FINANCE-SKU', 2,
+        );
+        $manager = app(SupplierStatementAgingManager::class);
+        $invoices = app(PurchaseInvoiceHandoffManager::class);
+        $invoice = $invoices->createFromPostedReceipt($actor, $context, $receipt->id, [
+            'supplier_invoice_number' => 'SAGE-LATE-FINANCE-INV',
+            'invoice_date' => '2026-10-01',
+            'due_date' => '2026-10-15',
+            'lines' => [[
+                'goods_receipt_line_id' => $receipt->lines()->firstOrFail()->id,
+                'quantity' => 1,
+            ]],
+        ]);
+        $invoices->handoff($actor, $context, $invoice->id);
+
+        $read = static fn () => $manager->statement(
+            $actor, $context, (int) $receipt->supplier_id,
+            ['from' => '2026-10-01', 'to' => '2026-10-31', 'currency_code' => 'KWD'],
+        );
+
+        $armed = false;
+        $changed = false;
+        DB::listen(static function ($query) use ($invoice, &$armed, &$changed): void {
+            $sql = strtolower(ltrim((string) $query->sql));
+            if (! $armed || $changed
+                || ! str_contains($sql, 'select * from')
+                || ! str_contains($sql, 'enterprise_purchase_invoices')) {
+                return;
+            }
+
+            // Run after the paginated SELECT but before it is hydrated.
+            // The old ID-only count recheck would accept this changed row.
+            $armed = false;
+            $changed = true;
+            DB::table('enterprise_purchase_invoices')
+                ->where('id', $invoice->id)
+                ->update(['total_amount' => '9.750']);
+        });
+
+        foreach (['ar', 'en'] as $locale) {
+            app()->setLocale($locale);
+            DB::table('enterprise_purchase_invoices')
+                ->where('id', $invoice->id)
+                ->update(['total_amount' => '1.250']);
+            $baseline = $read();
+            $this->assertSame(1, $baseline->total());
+            $this->assertEqualsWithDelta(1.25, (float) $baseline->items()[0]->total_amount, 0.000001);
+
+            $auditBefore = DB::table('audit_logs')->count();
+            $changed = false;
+            $armed = true;
+            try {
+                $read();
+                $this->fail('Late invoice financial changes must deny stale statement disclosure.');
+            } catch (HttpExceptionInterface $exception) {
+                $this->assertSame(404, $exception->getStatusCode());
+            } finally {
+                $armed = false;
+            }
+
+            $this->assertTrue($changed, 'The test must mutate after the first paginated invoice SELECT.');
+            $this->assertDatabaseHas('enterprise_purchase_invoices', [
+                'id' => $invoice->id, 'total_amount' => '9.750',
+            ]);
+            $this->assertSame($auditBefore, DB::table('audit_logs')->count());
+
+            $fresh = $read();
+            $this->assertSame(1, $fresh->total());
+            $this->assertEqualsWithDelta(9.75, (float) $fresh->items()[0]->total_amount, 0.000001);
+        }
+    }
+
     public function test_statement_and_aging_reject_supplier_store_transfer_after_financial_preflight_in_ar_and_en(): void
     {
         $this->enableProcurement();
