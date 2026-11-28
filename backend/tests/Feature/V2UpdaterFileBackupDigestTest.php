@@ -122,6 +122,36 @@ final class V2UpdaterFileBackupDigestTest extends TestCase
         );
     }
 
+    public function test_directory_replacing_later_live_target_aborts_restore_before_any_activation(): void
+    {
+        $this->live('first.txt', 'first-original');
+        $this->live('second.txt', 'second-original');
+
+        $package = $this->package([
+            $this->relative('first.txt') => 'first-updated',
+            $this->relative('second.txt') => 'second-updated',
+        ]);
+        $runtime = $this->runtime();
+        $backup = $runtime->backupFiles($package);
+        $runtime->extractRelease($package);
+
+        $this->assertTrue(unlink($this->releaseFolder().'/second.txt'));
+        File::ensureDirectoryExists($this->releaseFolder().'/second.txt');
+        file_put_contents($this->releaseFolder().'/second.txt/sentinel', 'directory-must-survive');
+
+        try {
+            $runtime->rollbackFiles($backup);
+            $this->fail('A directory replacing a later file must deny all recovery activation.');
+        } catch (RuntimeException $exception) {
+            $this->assertSame('Update target conflicts with an existing non-file path.', $exception->getMessage());
+        }
+
+        $this->assertSame('first-updated', file_get_contents($this->releaseFolder().'/first.txt'));
+        $this->assertSame('directory-must-survive', file_get_contents($this->releaseFolder().'/second.txt/sentinel'));
+        $this->assertSame('first-original', file_get_contents($backup.'/existing/'.$this->relative('first.txt')));
+        $this->assertSame([], glob($this->releaseFolder().'/*.foodex-rollback-*') ?: []);
+    }
+
     public function test_corrupt_backup_file_fails_before_removing_or_replacing_any_live_target(): void
     {
         [$package, $backup] = $this->preparedUpgrade();

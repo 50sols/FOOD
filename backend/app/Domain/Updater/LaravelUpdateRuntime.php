@@ -459,6 +459,16 @@ final class LaravelUpdateRuntime implements UpdateRuntime
             }
 
             $this->assertSafeReleaseTarget($relativePath);
+
+            // A restored file may have been replaced by a directory or a
+            // special filesystem entry after the update. Refuse ALL targets
+            // up front: rename(temp, directory) would otherwise fail midway
+            // through activation after earlier live files were replaced.
+            $livePath = $this->releaseRoot().'/'.$relativePath;
+            if (file_exists($livePath) && ! is_file($livePath)) {
+                throw new RuntimeException('Update target conflicts with an existing non-file path.');
+            }
+
             $targetSet[$relativePath] = true;
         }
 
