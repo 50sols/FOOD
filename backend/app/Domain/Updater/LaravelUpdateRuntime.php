@@ -784,15 +784,6 @@ final class LaravelUpdateRuntime implements UpdateRuntime
                 throw new RuntimeException('Update archive contains an unsafe path.');
             }
 
-            // Runtime may also be called directly, without the signed ZIP validator.
-            // Never begin extracting a mixed plain/encrypted package that cannot
-            // provide unkeyed release bytes for every member.
-            $memberStat = $archive->statIndex($index);
-            $encryption = is_array($memberStat) ? ($memberStat['encryption_method'] ?? null) : null;
-            if ($encryption === false || $encryption !== ZipArchive::EM_NONE) {
-                throw new RuntimeException('Update archive contains an encrypted or unreadable member.');
-            }
-
             // Validate every entry path, including directory-only members, before
             // metadata checks or any later backup/extraction work.
             $isDirectory = str_ends_with($name, '/');
@@ -823,6 +814,12 @@ final class LaravelUpdateRuntime implements UpdateRuntime
             $memberBytes = is_array($stat) ? $stat['size'] : null;
             if (! is_int($memberBytes) || $memberBytes < 0) {
                 throw new RuntimeException('Update archive entry length could not be read.');
+            }
+
+            // Direct runtime callers must reject encrypted ZIP members before
+            // backup or extraction, even without prior signed-package validation.
+            if ($stat['encryption_method'] !== ZipArchive::EM_NONE) {
+                throw new RuntimeException('Update archive contains an encrypted or unreadable member.');
             }
 
             // Subtract first to avoid integer overflow when accumulating ZIP

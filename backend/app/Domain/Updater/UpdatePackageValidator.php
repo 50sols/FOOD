@@ -102,8 +102,7 @@ final class UpdatePackageValidator
                 // A checksum-valid ZIP can still contain password-protected members.
                 // Reject them at Verify Package, before maintenance or backups,
                 // rather than discovering unreadable bytes after partial activation.
-                $encryption = is_array($memberStat) ? ($memberStat['encryption_method'] ?? null) : null;
-                if ($encryption === false || $encryption !== \ZipArchive::EM_NONE) {
+                if ($memberStat['encryption_method'] !== \ZipArchive::EM_NONE) {
                     throw new InvalidArgumentException('Update archive contains an encrypted or unreadable member.');
                 }
 
