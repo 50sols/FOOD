@@ -83,6 +83,45 @@ final class V2UpdaterFileBackupDigestTest extends TestCase
         $this->assertFileDoesNotExist($this->releaseFolder().'/created.txt');
     }
 
+    public function test_failed_later_recovery_destination_preserves_all_live_files_before_activation(): void
+    {
+        // Reproduce a cPanel recovery failure AFTER validating a legitimate
+        // snapshot: a file now occupies the parent path of the second target.
+        // Old rollback deleted the first live target before it tried mkdir
+        // for the second original. No user or CLI operation is involved.
+        $this->live('first.txt', 'first-original');
+        File::ensureDirectoryExists($this->releaseFolder().'/blocker');
+        $this->live('blocker/child.txt', 'second-original');
+
+        $package = $this->package([
+            $this->relative('first.txt') => 'first-updated',
+            $this->relative('blocker/child.txt') => 'second-updated',
+        ]);
+        $runtime = $this->runtime();
+        $backup = $runtime->backupFiles($package);
+        $runtime->extractRelease($package);
+
+        $this->assertSame('first-updated', file_get_contents($this->releaseFolder().'/first.txt'));
+        $this->assertTrue(unlink($this->releaseFolder().'/blocker/child.txt'));
+        $this->assertTrue(rmdir($this->releaseFolder().'/blocker'));
+        file_put_contents($this->releaseFolder().'/blocker', 'live-directory-conflict');
+
+        try {
+            $runtime->rollbackFiles($backup);
+            $this->fail('All rollback members must stage before any live release replacement.');
+        } catch (RuntimeException $exception) {
+            $this->assertSame('Required updater directory could not be prepared.', $exception->getMessage());
+        }
+
+        $this->assertSame('first-updated', file_get_contents($this->releaseFolder().'/first.txt'));
+        $this->assertSame('live-directory-conflict', file_get_contents($this->releaseFolder().'/blocker'));
+        $this->assertSame([], glob($this->releaseFolder().'/*.foodex-rollback-*') ?: []);
+        $this->assertSame(
+            'first-original',
+            file_get_contents($backup.'/existing/'.$this->relative('first.txt')),
+        );
+    }
+
     public function test_corrupt_backup_file_fails_before_removing_or_replacing_any_live_target(): void
     {
         [$package, $backup] = $this->preparedUpgrade();

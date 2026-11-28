@@ -506,23 +506,86 @@ final class LaravelUpdateRuntime implements UpdateRuntime
             }
         }
 
-        foreach ($targets as $relativePath) {
-            $this->assertSafeReleaseTarget($relativePath);
-            $target = $this->releaseRoot().'/'.$relativePath;
-            if (is_file($target) && ! @unlink($target)) {
-                throw new RuntimeException('Updated file could not be removed during rollback.');
+        // A verified source is not yet a restorable live file. Old recovery
+        // removed EVERY updated target before attempting even the first copy:
+        // disk exhaustion or an invalid later destination could leave a running
+        // Laravel deployment with its original files missing. Stage and hash
+        // ALL originals beside their final paths before mutating ANY live file.
+        // A failed preparation keeps the updated release intact for manual
+        // recovery; a failed activation still keeps the original backup intact.
+        $staged = [];
+
+        try {
+            foreach ($existing as $relativePath) {
+                $this->assertSafeReleaseTarget($relativePath);
+                $source = $backedUpFiles.'/'.$relativePath;
+                $target = $this->releaseRoot().'/'.$relativePath;
+                $this->ensureDirectory(dirname($target));
+                $this->assertSafeReleaseTarget($relativePath);
+
+                if (! $this->isSingleLinkBackupFile($source)) {
+                    throw new RuntimeException('File rollback backup is incomplete or unsafe.');
+                }
+
+                $temporary = $target.'.foodex-rollback-'.bin2hex(random_bytes(8));
+                $destination = @fopen($temporary, 'xb');
+                if (! is_resource($destination)) {
+                    throw new RuntimeException('Original release file could not be staged for recovery.');
+                }
+                $staged[$relativePath] = $temporary;
+
+                $input = @fopen($source, 'rb');
+                if (! is_resource($input)) {
+                    fclose($destination);
+                    throw new RuntimeException('File rollback backup is incomplete or unsafe.');
+                }
+
+                try {
+                    $copied = stream_copy_to_stream($input, $destination);
+                } finally {
+                    fclose($input);
+                    fclose($destination);
+                }
+
+                $expectedHash = $fileDigests !== null
+                    ? $fileDigests[$relativePath]
+                    : hash_file('sha256', $source);
+                $stagedHash = hash_file('sha256', $temporary);
+                if ($copied === false
+                    || ! $this->isSingleLinkBackupFile($source)
+                    || ! is_string($expectedHash)
+                    || ! is_string($stagedHash)
+                    || ! hash_equals($expectedHash, $stagedHash)) {
+                    throw new RuntimeException('File rollback backup is incomplete or unsafe.');
+                }
             }
-        }
 
-        foreach ($existing as $relativePath) {
-            $this->assertSafeReleaseTarget($relativePath);
-            $source = $backedUpFiles.'/'.$relativePath;
-            $target = $this->releaseRoot().'/'.$relativePath;
-            $this->ensureDirectory(dirname($target));
-            $this->assertSafeReleaseTarget($relativePath);
+            foreach ($targets as $relativePath) {
+                $this->assertSafeReleaseTarget($relativePath);
+                $target = $this->releaseRoot().'/'.$relativePath;
 
-            if (! copy($source, $target)) {
-                throw new RuntimeException('Original release file could not be restored.');
+                if (isset($existingSet[$relativePath])) {
+                    // Same-filesystem rename replaces an individual live file
+                    // without exposing an empty or partly copied destination.
+                    if (! @rename($staged[$relativePath], $target)) {
+                        throw new RuntimeException('Original release file could not be restored.');
+                    }
+                    unset($staged[$relativePath]);
+
+                    continue;
+                }
+
+                // A file introduced by the failed update has no original
+                // bytes to restore. Remove it only after all originals have
+                // been successfully staged.
+                if (is_file($target) && ! @unlink($target)) {
+                    throw new RuntimeException('Updated file could not be removed during rollback.');
+                }
+            }
+        } finally {
+            // Do not leave untrusted partial stage files in the release tree.
+            foreach ($staged as $temporary) {
+                @unlink($temporary);
             }
         }
     }
