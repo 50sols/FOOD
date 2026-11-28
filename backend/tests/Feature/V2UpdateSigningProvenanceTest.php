@@ -15,11 +15,17 @@ class V2UpdateSigningProvenanceTest extends TestCase
     private string $secret;
     private string $public;
 
+    private string $currentHead;
+
     protected function setUp(): void
     {
         parent::setUp();
         $this->assertTrue(class_exists(ZipArchive::class));
         $this->assertTrue(function_exists('sodium_crypto_sign_keypair'));
+        $head = new Process(['git', 'rev-parse', 'HEAD'], dirname(__DIR__, 3));
+        $head->mustRun();
+        $this->currentHead = trim($head->getOutput());
+        $this->assertMatchesRegularExpression('/\A[a-f0-9]{40}\z/D', $this->currentHead);
         $this->dir = sys_get_temp_dir().'/p112-signer-'.bin2hex(random_bytes(6));
         $this->assertTrue(mkdir($this->dir, 0700));
         $this->zip = $this->dir.'/FOODEX-Update.zip';
@@ -57,6 +63,7 @@ class V2UpdateSigningProvenanceTest extends TestCase
             ['release_notes' => 'modified'],
             ['source_commit' => str_repeat('c', 40)],
             ['source_base' => 'unknown'],
+            ['source_base' => str_repeat('0', 40)],
             ['contains_migrations' => true],
         ] as $change) {
             $this->writeSource($change);
@@ -97,8 +104,8 @@ class V2UpdateSigningProvenanceTest extends TestCase
             'sha256' => hash_file('sha256', $this->zip),
             'contains_migrations' => false,
             'release_notes' => 'P112 signed proof',
-            'source_commit' => str_repeat('a', 40),
-            'source_base' => str_repeat('b', 40),
+            'source_commit' => $this->currentHead,
+            'source_base' => $this->currentHead,
         ], $changes);
         $this->assertNotFalse(file_put_contents(
             $this->dir.'/FOODEX-Update.json',
@@ -123,7 +130,7 @@ class V2UpdateSigningProvenanceTest extends TestCase
         ], null, array_merge([
             'FOODEX_UPDATE_SIGNING_KEY_ID' => 'p112-ci',
             'FOODEX_UPDATE_SIGNING_SECRET_KEY_B64' => $this->secret,
-            'FOODEX_UPDATE_EXPECTED_SOURCE_SHA' => str_repeat('a', 40),
+            'FOODEX_UPDATE_EXPECTED_SOURCE_SHA' => $this->currentHead,
         ], $overrides));
         $process->run();
 

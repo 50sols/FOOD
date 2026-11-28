@@ -14,6 +14,7 @@ use App\Domain\Updater\TrustedUpdateSignatureVerifier;
 use App\Domain\Updater\UpdatePackageManifest;
 use App\Domain\Updater\UpdatePackageValidator;
 use App\Domain\Updater\SignedUpdateEnvelope;
+use Symfony\Component\Process\Process;
 
 try {
     $options = getopt('', [
@@ -99,6 +100,51 @@ try {
         || ! is_string($source['source_base'] ?? null)
         || preg_match('/\A[a-f0-9]{40}\z/D', $source['source_base']) !== 1) {
         throw new RuntimeException('Publisher lacks verified production source compatibility.');
+    }
+
+    // A producer-controlled JSON boolean is not cryptographic evidence of
+    // Composer compatibility. Recompute against the actual reviewed Git
+    // checkout before allowing the protected release key to sign anything.
+    // This intentionally refuses historical bases without tracked lockfiles.
+    $repository = realpath(__DIR__.'/..');
+    if (! is_string($repository)) {
+        throw new RuntimeException('Signing source checkout is unavailable.');
+    }
+    $gitEnvironment = ['FOODEX_UPDATE_SIGNING_SECRET_KEY_B64' => false];
+    $head = new Process(['git', 'rev-parse', 'HEAD'], $repository, $gitEnvironment);
+    $head->run();
+    if (! $head->isSuccessful() || trim($head->getOutput()) !== $expectedSourceSha) {
+        throw new RuntimeException('Publisher source checkout does not match pinned commit.');
+    }
+
+    $baseline = new Process([
+        'git', 'show', $source['source_base'].':backend/composer.lock',
+    ], $repository, $gitEnvironment);
+    $baseline->run();
+    if (! $baseline->isSuccessful()) {
+        throw new RuntimeException('Supported release has no verifiable production Composer lock.');
+    }
+    try {
+        $previousLock = json_decode($baseline->getOutput(), true, 64, JSON_THROW_ON_ERROR);
+        $currentLock = json_decode(
+            (string) file_get_contents($repository.'/backend/composer.lock'),
+            true, 64, JSON_THROW_ON_ERROR,
+        );
+    } catch (JsonException) {
+        throw new RuntimeException('Production Composer lock provenance is invalid.');
+    }
+    if (! is_array($previousLock) || ! is_array($currentLock)
+        || ! is_array($previousLock['packages'] ?? null)
+        || ! is_array($currentLock['packages'] ?? null)) {
+        throw new RuntimeException('Production Composer lock provenance is invalid.');
+    }
+    foreach ([
+        'packages', 'platform', 'platform-overrides', 'plugin-api-version',
+        'aliases', 'stability-flags', 'minimum-stability', 'prefer-stable',
+    ] as $field) {
+        if (($previousLock[$field] ?? null) !== ($currentLock[$field] ?? null)) {
+            throw new RuntimeException('Production Composer dependencies differ from supported release.');
+        }
     }
 
     $manifest = new UpdatePackageManifest(
