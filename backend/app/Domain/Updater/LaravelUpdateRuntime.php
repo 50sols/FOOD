@@ -787,7 +787,8 @@ final class LaravelUpdateRuntime implements UpdateRuntime
             // Runtime may also be called directly, without the signed ZIP validator.
             // Never begin extracting a mixed plain/encrypted package that cannot
             // provide unkeyed release bytes for every member.
-            $encryption = $archive->getEncryptionIndex($index);
+            $memberStat = $archive->statIndex($index);
+            $encryption = is_array($memberStat) ? ($memberStat['encryption_method'] ?? null) : null;
             if ($encryption === false || $encryption !== ZipArchive::EM_NONE) {
                 throw new RuntimeException('Update archive contains an encrypted or unreadable member.');
             }
