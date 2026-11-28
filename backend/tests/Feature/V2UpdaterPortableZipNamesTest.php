@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Domain\Updater\LaravelUpdateRuntime;
 use App\Domain\Updater\UpdatePackageManifest;
+use App\Domain\Updater\UpdatePackageValidator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use RuntimeException;
@@ -191,7 +192,7 @@ final class V2UpdaterPortableZipNamesTest extends TestCase
                 $member => 'USER-IMAGE-MUST-SURVIVE',
             ]);
             try {
-                (new \App\Domain\Updater\UpdatePackageValidator)->validate(
+                (new UpdatePackageValidator)->validate(
                     $this->manifest($package), '99.0.1', $package,
                 );
                 $this->fail('Checksum-matched root upload member must not verify: '.$member);
