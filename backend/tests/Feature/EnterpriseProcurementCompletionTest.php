@@ -4197,6 +4197,90 @@ final class EnterpriseProcurementCompletionTest extends TestCase
         }
     }
 
+    public function test_grn_detail_denies_late_line_quantity_change_and_accepts_current_lines_in_ar_and_en(): void
+    {
+        $this->enableProcurement();
+        [$actor, $store, $context] = $this->scopedUser(
+            $this->allPermissions(), 'P135-GRN-LATE-DETAIL-LINES',
+        );
+        $supplier = app(SupplierDirectory::class)->create($actor, $context, [
+            'scope_type' => 'store',
+            'code' => 'P135-GRN-DETAIL-LINE-SUP',
+            'name_en' => 'Receipt line snapshot supplier',
+        ]);
+        $order = $this->approvedOrder($actor, $context, $supplier->id, 3, 1.250);
+        app(PurchaseOrderManager::class)->issue($actor, $context, $order->id);
+        $warehouseId = (int) DB::table('warehouses')->insertGetId([
+            'store_id' => $store->id,
+            'code' => 'P135-GRN-DETAIL-LINE-WH',
+            'name' => 'Receipt line snapshot warehouse',
+            'is_active' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $manager = app(GoodsReceiptManager::class);
+        $receipt = $manager->createFromIssuedOrder($actor, $context, $order->id, [
+            'lines' => [[
+                'purchase_order_line_id' => $order->lines()->firstOrFail()->id,
+                'warehouse_id' => $warehouseId,
+                'quantity' => 1,
+            ]],
+        ]);
+        $line = $receipt->lines()->firstOrFail();
+        $armed = false;
+        $interleaved = false;
+
+        // Run after the actual eager-loaded line SELECT but before detail()
+        // returns. This deterministic interleaving is not a two-session test.
+        DB::listen(static function ($query) use ($line, &$armed, &$interleaved): void {
+            $sql = strtolower(ltrim((string) $query->sql));
+            if (! $armed || $interleaved
+                || ! str_starts_with($sql, 'select')
+                || ! str_contains($sql, 'enterprise_goods_receipt_lines')
+                || ! str_contains($sql, 'order by')) {
+                return;
+            }
+
+            $armed = false;
+            $interleaved = true;
+            DB::table('enterprise_goods_receipt_lines')->where('id', $line->id)
+                ->update(['received_quantity' => '2.000']);
+        });
+
+        $auditBefore = DB::table('audit_logs')->count();
+        $stockBefore = DB::table('stock_movements')->count();
+
+        foreach (['ar', 'en'] as $locale) {
+            app()->setLocale($locale);
+            $armed = true;
+            $interleaved = false;
+            try {
+                $manager->detail($actor, $context, $receipt->id);
+                $this->fail('A changed financial GRN line must not return its stale quantity.');
+            } catch (HttpException $exception) {
+                $this->assertSame(404, $exception->getStatusCode());
+            } finally {
+                $armed = false;
+            }
+
+            $this->assertTrue($interleaved, 'Line mutation must follow the actual detail SELECT.');
+            $this->assertDatabaseHas('enterprise_goods_receipts', [
+                'id' => $receipt->id, 'store_id' => $store->id, 'status' => 'draft',
+            ]);
+            $this->assertDatabaseHas('enterprise_goods_receipt_lines', [
+                'id' => $line->id, 'received_quantity' => '2.000',
+            ]);
+            $this->assertSame($auditBefore, DB::table('audit_logs')->count());
+            $this->assertSame($stockBefore, DB::table('stock_movements')->count());
+
+            $fresh = $manager->detail($actor, $context, $receipt->id);
+            $this->assertCount(1, $fresh->lines);
+            $this->assertSame('2.000', (string) $fresh->lines->first()->received_quantity);
+            DB::table('enterprise_goods_receipt_lines')->where('id', $line->id)
+                ->update(['received_quantity' => '1.000']);
+        }
+    }
+
     public function test_grn_post_refuses_late_persisted_line_quantity_change_in_ar_and_en(): void
     {
         $this->enableProcurement();

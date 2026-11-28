@@ -138,6 +138,26 @@ final class GoodsReceiptManager
             'Goods receipt header changed during detail loading.',
         );
 
+        // The header can remain unchanged while receipt lines are inserted,
+        // removed or altered after eager loading. Do not disclose a stale
+        // financial quantity, price or warehouse to the authorized operator.
+        $currentLines = $currentReceipt->lines()->get()->keyBy('id');
+        abort_unless(
+            $currentLines->count() === $receipt->lines->count(),
+            404,
+            'Goods receipt lines changed during detail loading.',
+        );
+
+        foreach ($receipt->lines as $line) {
+            $currentLine = $currentLines->get($line->getKey());
+            abort_unless(
+                $currentLine instanceof EnterpriseGoodsReceiptLine
+                    && $currentLine->getRawOriginal() === $line->getRawOriginal(),
+                404,
+                'Goods receipt line snapshot changed during detail loading.',
+            );
+        }
+
         // Permission or account state can also change while loading supplier
         // and financial lines. Reauthorize the persisted original principal
         // after those queries and before releasing the hydrated detail.
