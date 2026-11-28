@@ -561,8 +561,20 @@ final class LaravelUpdateRuntime implements UpdateRuntime
                     ? $fileDigests[$relativePath]
                     : hash_file('sha256', $source);
                 $stagedHash = hash_file('sha256', $temporary);
+
+                // Re-read filesystem metadata after copying instead of relying
+                // on the earlier guard: backup members can be replaced or
+                // hardlinked while recovery staging is in progress. A fresh
+                // lstat (not stat) rejects both symlinks and multi-link inodes.
+                // Keep this second validation independent of the initial check.
+                clearstatcache(true, $source);
+                $sourceMetadata = @lstat($source);
+                $sourceStillSafe = $sourceMetadata !== false
+                    && ($sourceMetadata['mode'] & 0170000) === 0100000
+                    && $sourceMetadata['nlink'] === 1;
+
                 if ($copied === false
-                    || ! $this->isSingleLinkBackupFile($source)
+                    || ! $sourceStillSafe
                     || ! is_string($expectedHash)
                     || ! is_string($stagedHash)
                     || ! hash_equals($expectedHash, $stagedHash)) {
