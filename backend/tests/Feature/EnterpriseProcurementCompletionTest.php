@@ -4031,6 +4031,91 @@ final class EnterpriseProcurementCompletionTest extends TestCase
         $this->assertSame($warehouseId, (int) $receipt->lines()->firstOrFail()->warehouse_id);
     }
 
+    public function test_grn_page_denies_late_same_store_status_change_in_ar_and_en(): void
+    {
+        $this->enableProcurement();
+        [$actor, $store, $context] = $this->scopedUser(
+            $this->allPermissions(), 'P135-GRN-STATUS-PAGE',
+        );
+        $supplier = app(SupplierDirectory::class)->create($actor, $context, [
+            'scope_type' => 'store',
+            'code' => 'P135-GRN-PAGE-SUP',
+            'name_en' => 'Status change supplier',
+        ]);
+        $order = $this->approvedOrder($actor, $context, $supplier->id, 3, 1.250);
+        app(PurchaseOrderManager::class)->issue($actor, $context, $order->id);
+        $warehouseId = (int) DB::table('warehouses')->insertGetId([
+            'store_id' => $store->id,
+            'code' => 'P135-GRN-PAGE-WH',
+            'name' => 'Receipt status warehouse',
+            'is_active' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $manager = app(GoodsReceiptManager::class);
+        $receipt = $manager->createFromIssuedOrder($actor, $context, $order->id, [
+            'lines' => [[
+                'purchase_order_line_id' => $order->lines()->firstOrFail()->id,
+                'warehouse_id' => $warehouseId,
+                'quantity' => 1,
+            ]],
+        ]);
+
+        $armed = false;
+        $interleaved = false;
+        DB::listen(static function ($query) use ($receipt, &$armed, &$interleaved): void {
+            $sql = strtolower((string) $query->sql);
+            if (! $armed || $interleaved
+                || ! str_contains($sql, 'select')
+                || ! str_contains($sql, 'enterprise_goods_receipts')
+                || ! str_contains($sql, 'order by')) {
+                return;
+            }
+
+            // The original page SELECT has already read the draft header.
+            // Change only its SAME-STORE status: an ID count would still pass.
+            $armed = false;
+            $interleaved = true;
+            DB::table('enterprise_goods_receipts')
+                ->where('id', $receipt->id)
+                ->update(['status' => 'cancelled']);
+        });
+
+        $filter = ['q' => $receipt->receipt_number];
+        $auditBefore = DB::table('audit_logs')->count();
+        $stockBefore = DB::table('stock_movements')->count();
+
+        foreach (['ar', 'en'] as $locale) {
+            app()->setLocale($locale);
+            $interleaved = false;
+            $armed = true;
+
+            try {
+                $manager->paginate($actor, $context, $filter);
+                $this->fail('A same-store GRN status change after page SELECT must deny the stale header.');
+            } catch (HttpException $exception) {
+                $this->assertTrue($interleaved, 'Status changed after the ordered page SELECT.');
+                $this->assertSame(404, $exception->getStatusCode());
+            }
+
+            $this->assertDatabaseHas('enterprise_goods_receipts', [
+                'id' => $receipt->id, 'store_id' => $store->id, 'status' => 'cancelled',
+            ]);
+            $this->assertSame($auditBefore, DB::table('audit_logs')->count());
+            $this->assertSame($stockBefore, DB::table('stock_movements')->count());
+
+            // A fresh current-status page is still readable by the same
+            // authorized store; the fix does not hide valid GRN records.
+            $freshPage = $manager->paginate($actor, $context, $filter);
+            $this->assertSame(1, $freshPage->total());
+            $this->assertSame('cancelled', $freshPage->items()[0]->status);
+
+            DB::table('enterprise_goods_receipts')
+                ->where('id', $receipt->id)
+                ->update(['status' => 'draft']);
+        }
+    }
+
     public function test_ordered_not_received_kpi_counts_partial_posted_grns_without_multiplying_po_lines(): void
     {
         $this->enableProcurement();

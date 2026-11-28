@@ -77,17 +77,32 @@ final class GoodsReceiptManager
             ->paginate($perPage)
             ->withQueryString();
 
-        // A receipt may transfer out of the selected store AFTER the page
-        // SELECT. Before returning cached headers, verify every bounded page
-        // row still belongs to this original organization's store scope.
-        // A single scoped count avoids per-row queries or stale-model checks.
+        // The initial page SELECT can outlive either a store transfer OR a
+        // same-store status/currency/supplier/source header edit. A count-only
+        // scoped ownership check misses the latter and returns stale GRN data.
+        // Re-read only the bounded (<=100) page IDs with the same supplier
+        // visibility predicate and compare their complete raw snapshots.
         $pageIds = $page->getCollection()->pluck('id')->all();
         if ($pageIds !== []) {
+            $currentReceipts = $this->visibleQuery($scope)
+                ->whereKey($pageIds)
+                ->get()
+                ->keyBy('id');
             abort_unless(
-                $this->visibleQuery($scope)->whereKey($pageIds)->count() === count($pageIds),
+                $currentReceipts->count() === count($pageIds),
                 404,
                 'Goods receipt ownership changed during pagination.',
             );
+
+            foreach ($page->getCollection() as $receipt) {
+                $current = $currentReceipts->get($receipt->getKey());
+                abort_unless(
+                    $current instanceof EnterpriseGoodsReceipt
+                        && $current->getRawOriginal() === $receipt->getRawOriginal(),
+                    404,
+                    'Goods receipt snapshot changed during pagination.',
+                );
+            }
         }
 
         // COUNT and page SELECT may outlive the initial authorization. A
