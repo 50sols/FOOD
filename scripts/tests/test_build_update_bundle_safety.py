@@ -2135,6 +2135,38 @@ class BuildUpdateBundleSourceSafetyTest(unittest.TestCase):
                         with self.assertRaisesRegex(RuntimeError, "config.allow-plugins"):
                             builder.verify_composer_runtime_contract(root, "v1.0.125")
 
+    def test_update_zip_rejects_composer_autoloader_and_vendor_layout_changes(self) -> None:
+        # A ZIP without vendor/ cannot rebuild Composer's installed autoloader
+        # or move its production packages. These config-only changes were
+        # previously accepted despite unchanged require/autoload sections.
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "backend").mkdir()
+            previous = {
+                "require": {"php": "^8.2"},
+                "config": {"preferred-install": "dist", "optimize-autoloader": True},
+            }
+            changed = (
+                ("vendor-dir", "private-vendor"),
+                ("bin-dir", "custom-bin"),
+                ("platform-check", False),
+                ("autoloader-suffix", "ChangedRuntime"),
+                ("classmap-authoritative", True),
+                ("optimize-autoloader", False),
+                ("apcu-autoloader", True),
+                ("prepend-autoloader", False),
+                ("use-include-path", True),
+            )
+            for key, replacement in changed:
+                with self.subTest(setting=key):
+                    current = {**previous, "config": {**previous["config"], key: replacement}}
+                    (root / "backend/composer.json").write_text(
+                        json.dumps(current), encoding="utf-8"
+                    )
+                    with mock.patch.object(builder, "run_git", return_value=json.dumps(previous)):
+                        with self.assertRaisesRegex(RuntimeError, "config\\." + key):
+                            builder.verify_composer_runtime_contract(root, "v1.0.125")
+
     def test_update_zip_allows_unchanged_composer_runtime_metadata(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -2236,7 +2268,7 @@ class BuildUpdateBundleSourceSafetyTest(unittest.TestCase):
             root = Path(temporary)
             (root / "backend").mkdir()
             previous = {"require": {"php": "^8.2"}, "autoload": {"psr-4": {"App\\\\": "app/"}}}
-            current = {**previous, "config": {"platform": {"php": "8.2.0"}}}
+            current = {**previous, "config": {"sort-packages": True, "preferred-install": "dist"}}
             (root / "backend/composer.json").write_text(json.dumps(current), encoding="utf-8")
             with mock.patch.object(builder, "run_git", return_value=json.dumps(previous)):
                 builder.verify_composer_runtime_contract(root, "v1.0.125")

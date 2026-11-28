@@ -190,6 +190,29 @@ def verify_composer_runtime_contract(repo_root: Path, base: str) -> None:
             "full production-dependency upgrade instead."
         )
 
+    # A ZIP-only upgrade never runs Composer or ships vendor/. Changing where
+    # Composer installs dependencies, or the generated autoloader's behavior,
+    # cannot be implemented by replacing composer.json alone. Preserve benign
+    # presentation-only config changes (e.g. sort-packages, preferred-install)
+    # but fail closed for settings that affect the already-installed runtime.
+    for option in (
+        "vendor-dir", "bin-dir", "platform-check", "autoloader-suffix",
+        "classmap-authoritative", "optimize-autoloader", "apcu-autoloader",
+        "prepend-autoloader", "use-include-path",
+    ):
+        if previous_config.get(option) != current_config.get(option):
+            raise RuntimeError(
+                f"Composer runtime config.{option} differs from the supported base; "
+                "normal Update ZIP excludes vendor/. Build and validate a "
+                "full production-dependency upgrade instead."
+            )
+
+    # A changed config.platform changes dependency resolution. The lockfile
+    # comparison below checks that provenance whenever the base tracks a lock.
+    # Historic v1.0.125 lacks one; its unsigned CI staging ZIP is explicitly
+    # marked composer_production_lock_verified=false and is not signable as a
+    # trusted ZIP-only production upgrade.
+
 
 def verify_composer_lock_contract(repo_root: Path, base: str) -> bool:
     """Reject ZIP-only upgrades when locked production packages differ.
