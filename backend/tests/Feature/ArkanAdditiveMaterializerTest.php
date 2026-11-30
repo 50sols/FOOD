@@ -146,6 +146,29 @@ class ArkanAdditiveMaterializerTest extends TestCase
         ]);
     }
 
+    public function test_mismatched_platform_customer_link_is_quarantined_before_customer_360_update(): void
+    {
+        $engine = app(ArkanAdditiveMaterializer::class);
+        $engine->apply('customers', [['ID' => 811, 'Name_Ar' => 'Customer A']], 1);
+        $engine->apply('customers', [['ID' => 812, 'Name_Ar' => 'Customer B']], 1);
+
+        $otherPlatformId = DB::table('arkan_import_links')
+            ->where('source_table', 'wh_Customers')->where('source_key', '812')
+            ->where('target_table', 'platform_customers')->value('target_id');
+        DB::table('arkan_import_links')
+            ->where('source_table', 'wh_Customers')->where('source_key', '811')
+            ->where('target_table', 'platform_customers')
+            ->update(['target_id' => $otherPlatformId]);
+
+        $result = $engine->apply('customers', [['ID' => 811, 'Name_Ar' => 'Customer A']], 1);
+        $this->assertSame(1, $result['conflicts']);
+        $this->assertSame(2, DB::table('platform_customers')->count());
+        $this->assertDatabaseHas('arkan_import_conflicts', [
+            'source_table' => 'wh_Customers', 'source_key' => '811',
+            'reason' => 'inconsistent_platform_customer_link',
+        ]);
+    }
+
     public function test_customer_phone_collision_is_quarantined_without_merge_or_overwrite(): void
     {
         DB::table('customers')->insert([

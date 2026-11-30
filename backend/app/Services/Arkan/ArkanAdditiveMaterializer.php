@@ -80,6 +80,25 @@ final class ArkanAdditiveMaterializer
                 return 'conflicts';
             }
         }
+        $platformId = $this->existingTarget('wh_Customers', $sourceKey, 'platform_customers');
+        if ($platformId !== null) {
+            $mappedLegacy = DB::table('platform_customers')->where('id', $platformId)
+                ->value('legacy_customer_id');
+            if ($customerId === null || $mappedLegacy === null || (int) $mappedLegacy !== $customerId) {
+                $this->conflict('wh_Customers', $sourceKey, 'inconsistent_platform_customer_link');
+
+                return 'conflicts';
+            }
+        }
+        $addressId = $this->existingTarget('wh_Customers.Address', $sourceKey.':primary', 'addresses');
+        if ($addressId !== null) {
+            $addressOwner = DB::table('addresses')->where('id', $addressId)->value('customer_id');
+            if ($customerId === null || $addressOwner === null || (int) $addressOwner !== $customerId) {
+                $this->conflict('wh_Customers', $sourceKey, 'inconsistent_customer_address_link');
+
+                return 'conflicts';
+            }
+        }
         if ($customerId !== null && ! DB::table('customers')->where('id', $customerId)->exists()) {
             $this->conflict('wh_Customers', $sourceKey, 'deleted_legacy_customer');
 
