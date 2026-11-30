@@ -77,6 +77,29 @@ class ArkanAdditiveMaterializerTest extends TestCase
         $this->assertSame(1, DB::table('customers')->count());
     }
 
+    public function test_assignment_sync_rejects_corrupted_b2b_identity_even_without_customer_import(): void
+    {
+        $engine = app(ArkanAdditiveMaterializer::class);
+        $engine->apply('customers', [['ID' => 913, 'Name_Ar' => 'Buyer One']], 1);
+        $engine->apply('customers', [['ID' => 914, 'Name_Ar' => 'Buyer Two']], 1);
+        $engine->apply('representatives', [['ID' => 95, 'Name_Ar' => 'Arkan Rep']], 1);
+
+        $otherId = DB::table('arkan_import_links')
+            ->where('source_table', 'wh_Customers')->where('source_key', '914')
+            ->where('target_table', 'b2b_customers')->value('target_id');
+        DB::table('arkan_import_links')
+            ->where('source_table', 'wh_Customers')->where('source_key', '913')
+            ->where('target_table', 'b2b_customers')->update(['target_id' => $otherId]);
+
+        $result = $engine->apply('assignments', [['ID' => 913, 'SalesRepId' => 95]], 1);
+        $this->assertSame(1, $result['conflicts']);
+        $this->assertSame(0, DB::table('arkan_rep_assignment_events')->count());
+        $this->assertDatabaseHas('arkan_import_conflicts', [
+            'source_table' => 'wh_Customers', 'source_key' => '913',
+            'reason' => 'inconsistent_assignment_customer_link',
+        ]);
+    }
+
     public function test_missing_assignment_column_cannot_erase_the_last_known_representative(): void
     {
         $engine = app(ArkanAdditiveMaterializer::class);

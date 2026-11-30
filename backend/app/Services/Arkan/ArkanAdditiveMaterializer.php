@@ -479,6 +479,18 @@ final class ArkanAdditiveMaterializer
             return 'conflicts';
         }
 
+        // Assignment sync can run independently of customer import: validate
+        // lineage here too, or a corrupted mapping could assign another buyer.
+        $sourceCustomerId = $this->existingTarget('wh_Customers', $sourceKey, 'customers');
+        $mappedLegacyId = DB::table('b2b_customers')
+            ->where('id', $b2bId)->value('legacy_customer_id');
+        if ($sourceCustomerId === null || $mappedLegacyId === null
+            || (int) $mappedLegacyId !== $sourceCustomerId) {
+            $this->conflict('wh_Customers', $sourceKey, 'inconsistent_assignment_customer_link');
+
+            return 'conflicts';
+        }
+
         // An absent source column is not an instruction to unassign a customer.
         // Only an explicitly present blank/zero value can represent an unassignment.
         if (! array_key_exists('SalesRepId', $row)) {
