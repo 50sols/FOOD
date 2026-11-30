@@ -99,6 +99,18 @@ final class ArkanAdditiveMaterializer
                 return 'conflicts';
             }
         }
+        if ($customerId !== null) {
+            $existingAccount = DB::table('b2b_accounts')->where('customer_id', $customerId)
+                ->first(['id', 'b2b_customer_id']);
+            $candidateB2bId = $mappedB2bId ?? DB::table('b2b_customers')
+                ->where('legacy_customer_id', $customerId)->value('id');
+            if ($existingAccount !== null && $candidateB2bId !== null
+                && (int) $existingAccount->b2b_customer_id !== (int) $candidateB2bId) {
+                $this->conflict('wh_Customers', $sourceKey, 'inconsistent_native_b2b_account_owner');
+
+                return 'conflicts';
+            }
+        }
         if ($customerId !== null && ! DB::table('customers')->where('id', $customerId)->exists()) {
             $this->conflict('wh_Customers', $sourceKey, 'deleted_legacy_customer');
 
