@@ -491,6 +491,12 @@ async function resolveTargetPulls(github, owner, repo, context) {
   return null;
 }
 
+// Owner directive 2026-11-30 (#2503): V2 is archived, not a worker queue.
+// This guard applies both to hourly sweeps and issue/PR event reconciliation.
+function isArchivedV2Issue(issue) {
+  return issue?.number === 2503 || /^V2(?:$|[\\s|:_-])/i.test(issue?.title || '');
+}
+
 async function runCore({ github, context, core, nowMs }) {
   const { owner, repo } = context.repo;
   const fullSweep = context.eventName === 'schedule' || context.eventName === 'workflow_dispatch';
@@ -543,6 +549,8 @@ async function runCore({ github, context, core, nowMs }) {
 
   let processed = 0;
   for (const issue of openIssues) {
+    // Archived V2 must never receive a worker:ready/handoff lease or comment.
+    if (isArchivedV2Issue(issue)) continue;
     const labelNames = issue.labels.map(label => typeof label === 'string' ? label : label.name).filter(Boolean);
     const linkedPr = prByIssue.get(issue.number) || null;
 
@@ -661,6 +669,7 @@ module.exports = {
   executionActivityMillis,
   handoffComment,
   isRateLimitError,
+  isArchivedV2Issue,
   linkedIssueNumbers,
   targetIssueNumbersFromContext,
   minutesSince,
