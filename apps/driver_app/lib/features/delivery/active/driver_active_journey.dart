@@ -2082,11 +2082,19 @@ class DriverActiveAssignmentDetail extends StatelessWidget {
                               '${item.caseSize.toStringAsFixed(3)}',
                             ),
                           if ((item.quantityConversionFactor - 1).abs() >
-                              0.0001)
+                              0.0001) ...[
                             Text(
                               '${context.tr('driver.detail.item_conversion')}: '
                               '${item.quantityConversionFactor.toStringAsFixed(3)}',
                             ),
+                            Text(
+                              '${context.tr('driver.detail.base_bags')}: '
+                              '${foodexQuantity(item.baseQuantity > 0
+                                  ? item.baseQuantity
+                                  : item.quantity *
+                                      item.quantityConversionFactor)}',
+                            ),
+                          ],
                           Text(
                             '${context.tr('driver.detail.item_note')}: '
                             '${_value(context, item.note)}',

@@ -6366,6 +6366,18 @@ class _WholesaleCartDesignScreenState extends State<WholesaleCartDesignScreen>
                     .toList(growable: false);
                 final hasUnavailable = cart['has_unavailable_items'] == true ||
                     rows.any((row) => row['is_available'] == false);
+                // Cart rows are keyed by item ID, but stock is one base-unit
+                // balance for all units of the same product.
+                final baseQuantityByProduct = <int, double>{};
+                for (final row in rows) {
+                  final product = row['product'];
+                  final productId = product is Map
+                      ? intValue(product['id'])
+                      : intValue(row['product_id']);
+                  baseQuantityByProduct[productId] =
+                      (baseQuantityByProduct[productId] ?? 0) +
+                          doubleValue(row['base_quantity'], 0);
+                }
 
                 return ListView(
                   key: const ValueKey('b2b-cart-data'),
@@ -6413,41 +6425,69 @@ class _WholesaleCartDesignScreenState extends State<WholesaleCartDesignScreen>
                           row['minimum_order_quantity'],
                           1,
                         );
+                        final productId = intValue(product['id']);
+                        final conversion = math.max(
+                            0.001,
+                            doubleValue(
+                                row['selling_unit_conversion_factor'], 1));
+                        final ownBase = doubleValue(
+                            row['base_quantity'], serverQty * conversion);
+                        final otherBase =
+                            (baseQuantityByProduct[productId] ?? ownBase) -
+                                ownBase;
                         final available = row['available_quantity'] == null
                             ? null
-                            : doubleValue(row['available_quantity'], 0);
+                            : math.max(
+                                0.0,
+                                (doubleValue(row['available_quantity'], 0) -
+                                        math.max(0.0, otherBase)) /
+                                    conversion);
+                        final rawUnitCode =
+                            (row['selling_unit_code'] ?? '').toString();
+                        final unitSubtitle = rawUnitCode == 'CARTON'
+                            ? context.tr('b2b.cart.carton')
+                            : (row['selling_unit_name'] ??
+                                    row['selling_unit_code'] ??
+                                    row['pack_label'] ??
+                                    '')
+                                .toString()
+                                .trim();
+                        final unitIncrement = math.max(
+                            1.0, increment / conversion);
+                        final unitMinimum = math.max(
+                            1.0, minimum / conversion);
 
                         return _CartLine(
                           itemId: id,
                           name: product['name']?.toString() ??
                               row['name']?.toString() ??
                               '',
-                          subtitle: row['pack_label']?.toString().trim() ?? '',
+                          subtitle: unitSubtitle,
                           imageUrl: product['image_url']?.toString(),
                           quantity: qty,
                           unitPrice:
                               row['unit_price_snapshot'] ?? row['unit_price'],
                           lineTotal: row['line_total'],
                           onMinus: widget.commerceApi == null ||
-                                  qty <= minimum + .0001
+                                  qty <= unitMinimum + .0001
                               ? null
                               : () => _stepQuantity(
                                     id: id,
                                     baseQuantity: serverQty,
-                                    increment: increment,
-                                    minimum: minimum,
+                                    increment: unitIncrement,
+                                    minimum: unitMinimum,
                                     available: available,
                                     increase: false,
                                   ),
                           onPlus: widget.commerceApi == null ||
                                   (available != null &&
-                                      qty + increment > available + .0001)
+                                      qty + unitIncrement > available + .0001)
                               ? null
                               : () => _stepQuantity(
                                     id: id,
                                     baseQuantity: serverQty,
-                                    increment: increment,
-                                    minimum: minimum,
+                                    increment: unitIncrement,
+                                    minimum: unitMinimum,
                                     available: available,
                                     increase: true,
                                   ),
