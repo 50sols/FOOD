@@ -301,8 +301,6 @@ class CheckoutController extends Controller
                     'base_quantity' => $snapshot['quantity'],
                     'conversion_factor_snapshot' => $snapshot['quantity_conversion_factor'] ?? 1,
                 ]);
-
-
             }
 
             // Quotas are unique per order/product, not per selling-unit line.

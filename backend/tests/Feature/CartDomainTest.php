@@ -238,7 +238,6 @@ class CartDomainTest extends TestCase
             ->assertJsonPath('subtotal', 5.75);
     }
 
-
     public function test_one_carton_and_two_loose_bags_have_separate_ids_and_shared_base_inventory(): void
     {
         DB::table('inventories')->where('warehouse_id', $this->b2cWarehouseId)

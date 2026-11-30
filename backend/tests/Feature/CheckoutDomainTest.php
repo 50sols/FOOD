@@ -214,7 +214,6 @@ class CheckoutDomainTest extends TestCase
         Http::assertNothingSent();
     }
 
-
     public function test_carton_and_two_bags_share_one_stock_reservation_but_keep_two_invoice_lines(): void
     {
         DB::table('inventories')->where('warehouse_id', $this->warehouseId)
