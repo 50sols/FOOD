@@ -35,8 +35,11 @@ final class ArkanStockAvailability
             throw new InvalidArgumentException('Invalid Arkan allocation policy.');
         }
 
-        $stale = $observedAt === null
-            || abs(CarbonImmutable::now()->diffInSeconds($observedAt)) > $maxAgeSeconds;
+        // A future-dated source snapshot is not proof of stock availability.
+        // Allow only a small clock-skew tolerance; do not accept a timestamp
+        // several minutes in the future as fresh inventory.
+        $age = $observedAt === null ? null : $observedAt->diffInSeconds(CarbonImmutable::now());
+        $stale = $age === null || $age > $maxAgeSeconds || $age < -30;
         if ($stale) {
             return ['saleable' => '0.000', 'allocated' => '0.000', 'stale' => true];
         }

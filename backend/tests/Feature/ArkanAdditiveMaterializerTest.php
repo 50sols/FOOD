@@ -341,6 +341,60 @@ class ArkanAdditiveMaterializerTest extends TestCase
         app(ArkanSyncCoordinator::class)->run('customers', 'local', 'apply', 1);
     }
 
+    public function test_arkan_prices_never_use_observations_from_an_unrelated_source_identity(): void
+    {
+        $importer = app(ArkanAdditiveMaterializer::class);
+        $storeId = app(WholesalePrincipal::class)->storeId();
+        $catalogId = (int) DB::table('catalogs')->insertGetId([
+            'store_id' => $storeId, 'channel' => 'b2b',
+            'code' => 'ARKAN-SOURCE-IDENTITY', 'name' => 'Source identity catalog',
+            'is_active' => true, 'is_migration_quarantine' => false,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $unitId = (int) DB::table('units')->insertGetId([
+            'code' => 'ARKAN-IDENTITY-EA', 'name' => 'Each',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $importer->apply('products', [[
+            'ID' => 401, 'Name_Ar' => 'Source 401', 'Pkg1Price5' => 22.5,
+        ]], $storeId, $catalogId, $unitId);
+        $productId = (int) DB::table('products')->where('sku', 'FDX-401')->value('id');
+
+        // Latest row belongs to another source ID. Never let it win by product_id.
+        DB::table('arkan_price_observations')->insert([
+            'product_id' => $productId, 'source_item_key' => '999',
+            'package_number' => 1, 'tier_number' => 5, 'source_price' => 0.01,
+            'sequence' => 1, 'observed_at' => now(),
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        config()->set('arkan.allow_runtime_authority', true);
+        app(ArkanIntegrationSettings::class)->save([
+            'environment' => 'local', 'mode' => 'direct_sql',
+            'host' => '127.0.0.1', 'database' => 'Foodex', 'port' => 1433,
+            'username' => 'read_only', 'enabled' => true,
+            'products_enabled' => true, 'price_authority_enabled' => true,
+        ]);
+        $key = $storeId.':'.$productId;
+        $native = [$key => [
+            'price' => 99.0, 'minimum_quantity' => 1.0, 'ordering_increment' => 1.0,
+            'pack_size' => 1.0, 'case_size' => null, 'pack_label' => null,
+            'retail_reference_price' => null,
+        ]];
+        $actual = app(ArkanPriceAuthority::class)->apply(
+            $native, [['store_id' => $storeId, 'product_id' => $productId]], null,
+        );
+        $this->assertSame(22.5, $actual[$key]['price']);
+
+        // If the only valid-source observation disappears, reject stale/native
+        // fallback while Arkan authority remains enabled.
+        DB::table('arkan_price_observations')->where('source_item_key', '401')->delete();
+        $this->expectException(HttpException::class);
+        $this->expectExceptionCode(409);
+        app(ArkanPriceAuthority::class)->apply(
+            $native, [['store_id' => $storeId, 'product_id' => $productId]], null,
+        );
+    }
+
     public function test_real_arkan_source_execution_remains_locked_before_owner_acceptance(): void
     {
         config()->set('arkan.allow_real_source_trials', false);

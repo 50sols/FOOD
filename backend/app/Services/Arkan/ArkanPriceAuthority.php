@@ -45,12 +45,13 @@ final class ArkanPriceAuthority
         }
 
         $ids = array_values(array_unique(array_column($targets, 'product_id')));
-        $linked = DB::table('arkan_import_links')
+        $sourceKeysByProduct = DB::table('arkan_import_links')
             ->where('source_system', 'foodex_sqlserver')
             ->where('source_table', 'wh_Items')
             ->where('target_table', 'products')
-            ->whereIn('target_id', $ids)->pluck('target_id')->map(static fn ($id): int => (int) $id)->all();
-        if ($linked === []) {
+            ->whereIn('target_id', $ids)
+            ->pluck('source_key', 'target_id')->all();
+        if ($sourceKeysByProduct === []) {
             return $resolved;
         }
 
@@ -73,25 +74,24 @@ final class ArkanPriceAuthority
         }
 
         $observations = DB::table('arkan_price_observations')
-            ->whereIn('product_id', $linked)
+            ->whereIn('product_id', array_keys($sourceKeysByProduct))
             ->where('package_number', 1)
             ->where('tier_number', $tier)
             ->orderByDesc('id')
-            ->get(['product_id', 'source_price']);
+            ->get(['product_id', 'source_item_key', 'source_price']);
 
         $currentPrices = [];
         foreach ($observations as $observation) {
             $productId = (int) $observation->product_id;
+            if ((string) ($sourceKeysByProduct[$productId] ?? '') !== (string) $observation->source_item_key) {
+                continue;
+            }
             $currentPrices[$productId] ??= (float) $observation->source_price;
         }
 
         foreach ($targets as $target) {
             $productId = (int) $target['product_id'];
             $storeId = (int) $target['store_id'];
-            if (! isset($currentPrices[$productId])) {
-                continue;
-            }
-
             $allowed = DB::table('products')
                 ->join('catalogs', 'catalogs.id', '=', 'products.catalog_id')
                 ->where('products.id', $productId)
@@ -102,6 +102,14 @@ final class ArkanPriceAuthority
                 ->exists();
 
             if (! $allowed) {
+                continue;
+            }
+            if (isset($sourceKeysByProduct[$productId]) && ! isset($currentPrices[$productId])) {
+                // A linked product with no observation for the approved source
+                // and customer tier cannot silently fall back to native pricing.
+                throw new HttpException(409, 'Arkan price observation is missing for the approved source and tier.');
+            }
+            if (! isset($currentPrices[$productId])) {
                 continue;
             }
 

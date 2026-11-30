@@ -18,6 +18,16 @@ class ArkanStockAvailabilityTest extends TestCase
         $this->assertFalse($result['stale']);
     }
 
+    public function test_future_dated_snapshot_is_not_accepted_as_saleable_inventory(): void
+    {
+        $service = new ArkanStockAvailability;
+        $result = $service->calculate(
+            '1000', 75, '0', '1', CarbonImmutable::now()->addMinutes(2),
+        );
+        $this->assertTrue($result['stale']);
+        $this->assertSame('0.000', $result['saleable']);
+    }
+
     public function test_zero_allocation_and_stale_source_are_not_saleable(): void
     {
         $service = new ArkanStockAvailability;
