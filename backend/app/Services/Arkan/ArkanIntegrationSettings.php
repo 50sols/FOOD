@@ -112,7 +112,7 @@ final class ArkanIntegrationSettings
                     ->lockForUpdate()
                     ->first();
                 $state = $this->load();
-                    $environment = (string) $input['environment'];
+                $environment = (string) $input['environment'];
                 $current = $state['connections'][$environment];
 
                 foreach (['mode', 'host', 'database', 'username', 'endpoint'] as $field) {
