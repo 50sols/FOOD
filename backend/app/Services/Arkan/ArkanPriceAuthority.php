@@ -68,14 +68,16 @@ final class ArkanPriceAuthority
 
         $tier = 5;
         if ($priceTierId !== null) {
-            $sourceTier = Schema::hasTable('legacy_import_mappings')
+            $sourceTiers = Schema::hasTable('legacy_import_mappings')
                 ? DB::table('legacy_import_mappings')
                     ->where('source_system', 'foodex_sqlserver')
                     ->where('source_table', 'wh_PriceTypes')
                     ->where('target_table', 'b2b_price_tiers')
-                    ->where('target_id', $priceTierId)->value('source_key')
-                : null;
-            if ($sourceTier === null || ! ctype_digit((string) $sourceTier)
+                    ->where('target_id', $priceTierId)
+                    ->distinct()->limit(2)->pluck('source_key')
+                : collect();
+            $sourceTier = $sourceTiers->count() === 1 ? (string) $sourceTiers->first() : null;
+            if ($sourceTier === null || ! ctype_digit($sourceTier)
                 || (int) $sourceTier < 1 || (int) $sourceTier > 5) {
                 // Never silently bill an assigned B2B tier using Arkan tier 5.
                 // Unlinked/native products have already returned unchanged above.

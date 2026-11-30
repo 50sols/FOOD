@@ -805,6 +805,63 @@ class ArkanAdditiveMaterializerTest extends TestCase
         ));
     }
 
+    public function test_arkan_price_tier_mapping_must_be_unique_before_customer_quote(): void
+    {
+        $storeId = app(WholesalePrincipal::class)->storeId();
+        $catalogId = (int) DB::table('catalogs')->insertGetId([
+            'store_id' => $storeId, 'channel' => 'b2b', 'code' => 'QA-ARKAN-TIER-UNIQUE',
+            'name' => 'Tier integrity', 'is_active' => true,
+            'is_migration_quarantine' => false,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $unitId = (int) DB::table('units')->insertGetId([
+            'code' => 'QA-ARKAN-TIER-UNIT', 'name' => 'Each',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        app(ArkanAdditiveMaterializer::class)->apply('products', [[
+            'ID' => 881, 'Name_Ar' => 'Tier sample',
+            'Pkg1Price2' => 12, 'Pkg1Price5' => 50,
+        ]], $storeId, $catalogId, $unitId);
+        $productId = (int) DB::table('products')->where('sku', 'FDX-881')->value('id');
+        $tierId = (int) DB::table('b2b_price_tiers')->insertGetId([
+            'code' => 'QA-TIER-ARKAN-TWICE', 'name' => 'Price tier alias',
+            'priority' => 0, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('legacy_import_mappings')->insert([
+            'source_system' => 'foodex_sqlserver', 'source_table' => 'wh_PriceTypes',
+            'source_key' => '2', 'target_table' => 'b2b_price_tiers',
+            'target_id' => $tierId, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        config()->set('arkan.allow_runtime_authority', true);
+        app(ArkanIntegrationSettings::class)->save([
+            'environment' => 'local', 'mode' => 'direct_sql',
+            'host' => '127.0.0.1', 'database' => 'Foodex',
+            'port' => 1433, 'username' => 'read_only',
+            'enabled' => true, 'products_enabled' => true,
+            'price_authority_enabled' => true,
+        ]);
+        $key = $storeId.':'.$productId;
+        $native = [$key => ['price' => 999]];
+        $targets = [['store_id' => $storeId, 'product_id' => $productId]];
+        $this->assertSame(12.0, app(ArkanPriceAuthority::class)
+            ->apply($native, $targets, $tierId)[$key]['price']);
+
+        // Both source tiers are valid, but assigning both to one FOODEX tier
+        // would previously pick whichever row the database returned first.
+        DB::table('legacy_import_mappings')->insert([
+            'source_system' => 'foodex_sqlserver', 'source_table' => 'wh_PriceTypes',
+            'source_key' => '5', 'target_table' => 'b2b_price_tiers',
+            'target_id' => $tierId, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $blocked = false;
+        try {
+            app(ArkanPriceAuthority::class)->apply($native, $targets, $tierId);
+        } catch (HttpException $exception) {
+            $blocked = $exception->getStatusCode() === 409;
+        }
+        $this->assertTrue($blocked);
+    }
+
     public function test_real_arkan_source_execution_remains_locked_before_owner_acceptance(): void
     {
         config()->set('arkan.allow_real_source_trials', false);
