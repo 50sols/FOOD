@@ -266,7 +266,7 @@ final class ArkanAdditiveMaterializer
                     ->where('tier_number', $tier)
                     ->orderByDesc('id')->first(['sequence', 'source_price']);
 
-                if ($last !== null && bccomp((string) $last->source_price, $price, 3) === 0) {
+                if ($last !== null && number_format((float) $last->source_price, 3, '.', '') === $price) {
                     continue;
                 }
 

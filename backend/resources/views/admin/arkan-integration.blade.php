@@ -77,6 +77,12 @@ body{margin:0;background:var(--foodex-background);color:var(--foodex-ink)}
 <label>{{ __('arkan_integration.password') }}<input name="password" type="password" autocomplete="new-password" maxlength="500" value=""></label>
 <label>{{ __('arkan_integration.endpoint') }}<input name="endpoint" type="url" maxlength="500" value="{{ old('endpoint',$state['connection']['endpoint']) }}"></label>
 <label>{{ __('arkan_integration.token') }}<input name="token" type="password" autocomplete="new-password" maxlength="500" value=""></label>
+<div class="wide"><h2>{{ __('arkan_integration.domains') }}</h2></div>
+<label class="wide"><span><input type="checkbox" name="customers_enabled" value="1" @checked($state['customers_enabled'])> {{ __('arkan_integration.enable_customers') }}</span></label>
+<label class="wide"><span><input type="checkbox" name="products_enabled" value="1" @checked($state['products_enabled'])> {{ __('arkan_integration.enable_products') }}</span></label>
+<label class="wide"><span><input type="checkbox" name="representatives_enabled" value="1" @checked($state['representatives_enabled'])> {{ __('arkan_integration.enable_reps') }}</span></label>
+<label class="wide"><span><input type="checkbox" name="assignments_enabled" value="1" @checked($state['assignments_enabled'])> {{ __('arkan_integration.enable_assignments') }}</span></label>
+<label class="wide">{{ __('arkan_integration.allocation') }}<input name="stock_allocation_percent" type="number" min="0" max="100" required value="{{ $state['stock_allocation_percent'] }}"></label>
 <p class="wide">{{ __('arkan_integration.secret_help') }}</p>
 <div class="arkan-actions wide"><button type="submit" class="foodex-primary">{{ __('arkan_integration.save') }}</button></div>
 </form>
@@ -112,6 +118,58 @@ body{margin:0;background:var(--foodex-background);color:var(--foodex-ink)}
 </tbody></table></div>
 @else
 <p>{{ __('arkan_integration.no_schema') }}</p>
+@endif
+</section>
+<section class="arkan-card" aria-labelledby="arkan-sync-title">
+<h2 id="arkan-sync-title">{{ __('arkan_integration.sync') }}</h2>
+<p>{{ __('arkan_integration.details') }}</p>
+@if(!config('arkan.allow_real_source_trials', false))
+<div class="arkan-notice">{{ __('arkan_integration.apply_later') }}</div>
+@else
+<form method="post" action="{{ route('admin.arkan-integration.sync') }}" class="arkan-fields" data-mutation-lock>
+@csrf
+<input type="hidden" name="environment" value="{{ $state['environment'] }}">
+<label>{{ __('arkan_integration.select_domain') }}
+<select name="domain">
+<option value="customers">{{ __('arkan_integration.customers') }}</option>
+<option value="products">{{ __('arkan_integration.products') }}</option>
+<option value="representatives">{{ __('arkan_integration.rep_people') }}</option>
+<option value="assignments">{{ __('arkan_integration.rep_links') }}</option>
+</select></label>
+<label>{{ __('arkan_integration.select_store') }}
+<select name="store_id" required>
+@foreach($b2bStores as $store)<option value="{{ $store->id }}">{{ $store->name }}</option>@endforeach
+</select></label>
+<label>{{ __('arkan_integration.select_catalog') }}
+<select name="catalog_id">
+<option value="">—</option>
+@foreach($catalogs as $catalog)<option value="{{ $catalog->id }}">{{ $catalog->name }}</option>@endforeach
+</select></label>
+<label>{{ __('arkan_integration.select_unit') }}
+<select name="unit_id">
+<option value="">—</option>
+@foreach($units as $unit)<option value="{{ $unit->id }}">{{ $unit->name }}</option>@endforeach
+</select></label>
+<div class="arkan-actions wide">
+<button class="foodex-primary" name="mode" value="preview" type="submit">{{ __('arkan_integration.run_preview') }}</button>
+<button class="foodex-primary" name="mode" value="apply" type="submit">{{ __('arkan_integration.run_apply') }}</button>
+</div>
+</form>
+@endif
+@if(session('arkan_sync'))
+<div role="status">{{ __('arkan_integration.result') }}: {{ session('arkan_sync.run_id') }}</div>
+@endif
+</section>
+<section class="arkan-card" aria-labelledby="arkan-history">
+<h2 id="arkan-history">{{ __('arkan_integration.history') }}</h2>
+@if($latestRuns->isEmpty())
+<p>{{ __('arkan_integration.no_runs') }}</p>
+@else
+<div class="arkan-summary">
+@foreach($latestRuns as $run)
+<div><strong>{{ $run->domain }} · {{ $run->status }}</strong><p>{{ $run->mode }} · {{ $run->created_at }}</p></div>
+@endforeach
+</div>
 @endif
 </section>
 <section class="arkan-card" aria-label="{{ __('arkan_integration.future') }}">

@@ -75,7 +75,7 @@ final class ArkanSyncCoordinator
         if ($domain === 'products') {
             $validCatalog = DB::table('catalogs')
                 ->where('id', $catalogId)->where('store_id', $storeId)
-                ->where('channel', 'b2b')->where('is_active', true)
+                ->whereRaw('LOWER(channel) = ?', ['b2b'])->where('is_active', true)
                 ->where('is_migration_quarantine', false)->exists();
 
             if (! $validCatalog || ! DB::table('units')->where('id', $unitId)->exists()) {
