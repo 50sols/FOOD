@@ -23,8 +23,7 @@ final class ArkanPriceAuthority
             ->where('source_system', 'foodex_sqlserver')
             ->where('source_table', 'wh_Items')
             ->where('target_table', 'products')
-            ->where('target_id', $productId)->exists()
-            && DB::table('arkan_price_observations')->where('product_id', $productId)->exists();
+            ->where('target_id', $productId)->exists();
     }
 
     /**

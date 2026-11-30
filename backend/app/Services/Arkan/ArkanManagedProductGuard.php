@@ -35,8 +35,9 @@ final class ArkanManagedProductGuard
             ->where('target_table', 'products')
             ->where('target_id', $productId)->exists();
 
-        if ($linked && DB::table('arkan_stock_observations')
-            ->where('product_id', $productId)->exists()) {
+        // An empty/unavailable source snapshot is *not* permission to modify
+        // native FOODEX stock while Arkan authority is enabled.
+        if ($linked) {
             throw ValidationException::withMessages([
                 'quantity' => [__('arkan_integration.managed_quantity_edit_blocked')],
             ]);

@@ -523,6 +523,71 @@ class ArkanAdditiveMaterializerTest extends TestCase
         $this->assertTrue($blocked);
     }
 
+    public function test_arkan_authority_blocks_native_price_and_stock_edits_before_first_source_snapshot(): void
+    {
+        $storeId = app(WholesalePrincipal::class)->storeId();
+        $catalogId = (int) DB::table('catalogs')->insertGetId([
+            'store_id' => $storeId, 'channel' => 'b2b', 'code' => 'ARKAN-EMPTY-SNAP',
+            'name' => 'Empty Snapshot Catalogue', 'is_active' => true,
+            'is_migration_quarantine' => false, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $unitId = (int) DB::table('units')->insertGetId([
+            'code' => 'ARKAN-EMPTY-UNIT', 'name' => 'Each',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $productId = (int) DB::table('products')->insertGetId([
+            'catalog_id' => $catalogId, 'unit_id' => $unitId,
+            'sku' => 'ARKAN-NO-SNAPSHOT', 'name' => 'No source snapshot',
+            'is_active' => true, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('arkan_import_links')->insert([
+            'source_system' => 'foodex_sqlserver', 'source_table' => 'wh_Items',
+            'source_key' => '9100', 'target_table' => 'products',
+            'target_id' => $productId, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        config()->set('arkan.allow_runtime_authority', true);
+        $settings = app(ArkanIntegrationSettings::class);
+        $profile = [
+            'environment' => 'local', 'mode' => 'direct_sql',
+            'host' => '127.0.0.1', 'database' => 'Foodex',
+            'port' => 1433, 'username' => 'read_only',
+            'enabled' => true, 'products_enabled' => true,
+            'price_authority_enabled' => true, 'stock_authority_enabled' => true,
+        ];
+        $settings->save($profile);
+
+        $guard = app(ArkanManagedProductGuard::class);
+        $this->assertTrue(app(ArkanPriceAuthority::class)->isAuthoritative($productId));
+        foreach (['price', 'quantity'] as $field) {
+            $blocked = false;
+            try {
+                if ($field === 'price') {
+                    $guard->assertPriceEditable($productId);
+                } else {
+                    $guard->assertQuantityEditable($productId);
+                }
+            } catch (ValidationException $exception) {
+                $blocked = isset($exception->errors()[$field]);
+            }
+            $this->assertTrue($blocked, $field.' must remain protected without a source snapshot.');
+        }
+
+        $resolved = [$storeId.':'.$productId => ['price' => 99]];
+        $priceRejected = false;
+        try {
+            app(ArkanPriceAuthority::class)->apply(
+                $resolved, [['store_id' => $storeId, 'product_id' => $productId]], null,
+            );
+        } catch (HttpException $exception) {
+            $priceRejected = $exception->getStatusCode() === 409;
+        }
+        $this->assertTrue($priceRejected);
+
+        $settings->save([...$profile, 'enabled' => false]);
+        $guard->assertPriceEditable($productId);
+        $guard->assertQuantityEditable($productId);
+    }
+
     public function test_real_arkan_source_execution_remains_locked_before_owner_acceptance(): void
     {
         config()->set('arkan.allow_real_source_trials', false);
