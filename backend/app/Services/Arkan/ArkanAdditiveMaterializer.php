@@ -255,15 +255,63 @@ final class ArkanAdditiveMaterializer
             ]);
         }
 
+        $this->ensureSellingUnits($row, $id, $unitId);
         $this->observePrices($row, $sourceKey, $id);
 
         return $created ? 'created' : 'linked';
     }
 
+    /**
+     * Add missing package definitions only; existing FOODEX package configuration wins.
+     *
+     * @param  array<string,mixed>  $row
+     */
+    private function ensureSellingUnits(array $row, int $productId, ?int $unitId): void
+    {
+        for ($package = 1; $package <= 5; $package++) {
+            $code = 'PKG'.$package;
+            if (DB::table('product_selling_units')->where('product_id', $productId)
+                ->where('code', $code)->exists()) {
+                continue;
+            }
+
+            $name = $this->clean($row['Pkg'.$package.'Name'] ?? null);
+            $quantity = $row['Pkg'.$package.'Qty'] ?? null;
+            $conversion = is_numeric($quantity) && (float) $quantity > 0
+                ? (float) $quantity
+                : 1.0;
+
+            $prices = [];
+            for ($tier = 1; $tier <= 5; $tier++) {
+                $price = $row['Pkg'.$package.'Price'.$tier] ?? null;
+                if (is_numeric($price) && (float) $price > 0) {
+                    $prices[] = (float) $price;
+                }
+            }
+
+            if ($package > 1 && $name === '' && $conversion <= 1 && $prices === []) {
+                continue;
+            }
+
+            DB::table('product_selling_units')->insert([
+                'product_id' => $productId,
+                'unit_id' => $package === 1 ? $unitId : null,
+                'code' => $code,
+                'name' => $name !== '' ? $name : ($package === 1 ? 'Base' : 'Package '.$package),
+                'conversion_factor' => number_format($conversion, 3, '.', ''),
+                'price' => $prices !== [] ? end($prices) : null,
+                'is_base' => $package === 1,
+                'is_active' => true,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+    }
+
     /** @param array<string,mixed> $row */
     private function observePrices(array $row, string $sourceKey, int $productId): void
     {
-        for ($package = 1; $package <= 2; $package++) {
+        for ($package = 1; $package <= 5; $package++) {
             for ($tier = 1; $tier <= 5; $tier++) {
                 $field = 'Pkg'.$package.'Price'.$tier;
                 if (! isset($row[$field]) || ! is_numeric($row[$field]) || (float) $row[$field] < 0) {
