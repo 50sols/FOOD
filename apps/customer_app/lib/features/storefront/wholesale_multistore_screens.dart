@@ -6452,10 +6452,9 @@ class _WholesaleCartDesignScreenState extends State<WholesaleCartDesignScreen>
                                     '')
                                 .toString()
                                 .trim();
-                        final unitIncrement = math.max(
-                            1.0, increment / conversion);
-                        final unitMinimum = math.max(
-                            1.0, minimum / conversion);
+                        final unitIncrement =
+                            math.max(1.0, increment / conversion);
+                        final unitMinimum = math.max(1.0, minimum / conversion);
 
                         return _CartLine(
                           itemId: id,

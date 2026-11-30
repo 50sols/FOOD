@@ -236,8 +236,7 @@ class HttpDriverAssignmentRepository
             (item['quantity_conversion_factor'] as num?)?.toDouble() ?? 1,
         baseQuantity: (item['base_quantity'] as num?)?.toDouble() ??
             ((item['quantity'] as num?)?.toDouble() ?? 0) *
-                ((item['quantity_conversion_factor'] as num?)?.toDouble() ??
-                    1),
+                ((item['quantity_conversion_factor'] as num?)?.toDouble() ?? 1),
         packSize: (item['pack_size'] as num?)?.toDouble() ?? 0,
         caseSize: (item['case_size'] as num?)?.toDouble() ?? 0,
         unitPrice: (item['unit_price'] as num?)?.toDouble() ?? 0,

@@ -2089,10 +2089,7 @@ class DriverActiveAssignmentDetail extends StatelessWidget {
                             ),
                             Text(
                               '${context.tr('driver.detail.base_bags')}: '
-                              '${foodexQuantity(item.baseQuantity > 0
-                                  ? item.baseQuantity
-                                  : item.quantity *
-                                      item.quantityConversionFactor)}',
+                              '${foodexQuantity(item.baseQuantity > 0 ? item.baseQuantity : item.quantity * item.quantityConversionFactor)}',
                             ),
                           ],
                           Text(

@@ -175,6 +175,46 @@ Future<void> _openCardActions(WidgetTester tester, int assignmentId) async {
 }
 
 void main() {
+
+  testWidgets('mixed carton and loose bags remain separate on the driver sheet',
+      (tester) async {
+    final repo = _FakeActiveRepo(
+      const DriverAssignment(
+        id: 562,
+        orderId: 562,
+        channel: DriverChannel.b2c,
+        reference: 'MIXED-562',
+        status: 'accepted',
+        items: [
+          DriverOrderItem(
+            name: 'Rice',
+            unit: 'Carton',
+            quantity: 1,
+            baseQuantity: 12,
+            quantityConversionFactor: 12,
+            lineTotal: 15,
+          ),
+          DriverOrderItem(
+            name: 'Rice',
+            unit: 'Bag',
+            quantity: 2,
+            baseQuantity: 2,
+            lineTotal: 2.5,
+          ),
+        ],
+        availableStatuses: ['picked_up'],
+      ),
+    );
+
+    await tester.pumpWidget(_host(repo));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('driver-active-assignment-562')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('driver-detail-item-562-0')), findsOneWidget);
+    expect(find.byKey(const Key('driver-detail-item-562-1')), findsOneWidget);
+    expect(find.textContaining('Base-unit quantity'), findsWidgets);
+  });
+
   testWidgets('active deliveries refresh when Driver app resumes', (
     tester,
   ) async {
