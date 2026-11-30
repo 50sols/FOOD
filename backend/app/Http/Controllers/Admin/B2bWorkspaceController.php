@@ -20,6 +20,7 @@ use App\Models\Remittance;
 use App\Models\Role;
 use App\Models\User;
 use App\Services\AdminOrderManagementService;
+use App\Services\Arkan\ArkanManagedProductGuard;
 use App\Services\AuditLogger;
 use App\Services\B2bAccountLedgerService;
 use App\Services\B2bCustomerService;
@@ -608,7 +609,7 @@ class B2bWorkspaceController extends Controller
         abort_unless($storeId === $this->principal->storeId(), 404);
         $warehouseId = $this->principal->warehouseId();
         $this->operationalScope->assertStore($actor, $storeId, 'catalog.edit', 'b2b');
-        $arkanGuard = app(\App\Services\Arkan\ArkanManagedProductGuard::class);
+        $arkanGuard = app(ArkanManagedProductGuard::class);
         $arkanGuard->assertPriceEditable((int) $product->id);
         $arkanGuard->assertQuantityEditable((int) $product->id);
 
@@ -723,7 +724,7 @@ class B2bWorkspaceController extends Controller
         $warehouseId = $this->principal->warehouseId();
         $this->operationalScope->assertStore($actor, $storeId, 'inventory.manage', 'b2b');
         $this->operationalScope->assertProductOwnedByStore((int) $data['product_id'], $storeId);
-        app(\App\Services\Arkan\ArkanManagedProductGuard::class)
+        app(ArkanManagedProductGuard::class)
             ->assertQuantityEditable((int) $data['product_id']);
 
         DB::transaction(function () use ($warehouseId, $data): void {
@@ -776,7 +777,7 @@ class B2bWorkspaceController extends Controller
         $storeId = (int) $row->store_id;
         abort_unless($storeId === $this->principal->storeId(), 404);
         $this->operationalScope->assertStore($actor, $storeId, 'inventory.adjust', 'b2b');
-        app(\App\Services\Arkan\ArkanManagedProductGuard::class)
+        app(ArkanManagedProductGuard::class)
             ->assertQuantityEditable((int) $row->product_id);
 
         DB::transaction(function () use ($inventory, $data, $actor, $storeId): void {

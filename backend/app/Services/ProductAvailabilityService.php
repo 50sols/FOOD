@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Services\Arkan\ArkanStockAuthority;
 use Illuminate\Support\Facades\DB;
 
 final class ProductAvailabilityService
@@ -42,7 +43,7 @@ final class ProductAvailabilityService
                 ),
             ), 3);
         if ($isWholesale && $available !== null && $rows->isNotEmpty()) {
-            $stock = app(\App\Services\Arkan\ArkanStockAuthority::class)->availableForWarehouse(
+            $stock = app(ArkanStockAuthority::class)->availableForWarehouse(
                 $productId,
                 $this->principal->warehouseId(),
                 $available,

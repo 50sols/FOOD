@@ -9,6 +9,7 @@ use App\Models\Product;
 use App\Models\Store;
 use App\Models\Unit;
 use App\Models\User;
+use App\Services\Arkan\ArkanManagedProductGuard;
 use App\Services\AuditLogger;
 use App\Services\CatalogImageService;
 use App\Services\CatalogImportRunService;
@@ -871,7 +872,7 @@ final class CatalogManagementController extends Controller
 
         $storeId = (int) $owner->store_id;
         $channel = strtolower((string) $owner->channel);
-        $arkanGuard = app(\App\Services\Arkan\ArkanManagedProductGuard::class);
+        $arkanGuard = app(ArkanManagedProductGuard::class);
         if ($field === 'price') {
             $arkanGuard->assertPriceEditable($product);
         }
@@ -1069,7 +1070,7 @@ final class CatalogManagementController extends Controller
     {
         $owner = $this->productOwner($product);
         $this->authorizeCatalogAction($request, 'catalog.manage', (int) $owner->store_id, (string) $owner->channel);
-        app(\App\Services\Arkan\ArkanManagedProductGuard::class)->assertPriceEditable($product);
+        app(ArkanManagedProductGuard::class)->assertPriceEditable($product);
 
         $data = $request->validate([
             'price' => ['nullable', 'numeric', 'min:0'],

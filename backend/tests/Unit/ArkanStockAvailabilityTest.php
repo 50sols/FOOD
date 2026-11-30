@@ -8,7 +8,7 @@ use PHPUnit\Framework\TestCase;
 
 class ArkanStockAvailabilityTest extends TestCase
 {
-    public function test_allocation_subtracts_only_unreflected_foodeX_reservations(): void
+    public function test_allocation_subtracts_only_unreflected_foode_x_reservations(): void
     {
         $result = (new ArkanStockAvailability)->calculate(
             '1000', 75, '125', '1', CarbonImmutable::now(),

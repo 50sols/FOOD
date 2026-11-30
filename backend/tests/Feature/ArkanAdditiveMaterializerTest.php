@@ -6,11 +6,11 @@ use App\Services\Arkan\ArkanAdditiveMaterializer;
 use App\Services\Arkan\ArkanIntegrationSettings;
 use App\Services\Arkan\ArkanManagedProductGuard;
 use App\Services\Arkan\ArkanPriceAuthority;
-use Illuminate\Validation\ValidationException;
 use App\Services\Arkan\ArkanSyncCoordinator;
 use Database\Seeders\CoreReferenceSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use RuntimeException;
 use Tests\TestCase;
 

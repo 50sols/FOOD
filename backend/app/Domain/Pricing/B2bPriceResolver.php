@@ -2,10 +2,10 @@
 
 namespace App\Domain\Pricing;
 
-use App\Services\Arkan\ArkanPriceAuthority;
 use App\Models\B2bAccount;
 use App\Models\B2bCustomer;
 use App\Models\User;
+use App\Services\Arkan\ArkanPriceAuthority;
 use App\Services\B2bPricingMode;
 use App\Services\PlatformCustomerService;
 use Illuminate\Support\Facades\DB;

@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\B2bAccount;
 use App\Models\B2bPriceRule;
 use App\Models\User;
+use App\Services\Arkan\ArkanManagedProductGuard;
 use App\Services\AuditLogger;
 use App\Services\B2bPricingMode;
 use App\Services\CommercialPolicyService;
@@ -81,7 +82,7 @@ class B2bPricingController extends Controller
             ->where('store_types.code', 'B2B')
             ->exists();
         abort_unless($ownedProduct, 422, 'Product must belong to the selected B2B store catalog.');
-        app(\App\Services\Arkan\ArkanManagedProductGuard::class)
+        app(ArkanManagedProductGuard::class)
             ->assertPriceEditable((int) $data['product_id']);
 
         $rule = B2bPriceRule::query()->updateOrCreate(

@@ -4,16 +4,16 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
-use App\Services\Arkan\ArkanSyncCoordinator;
-use Illuminate\Support\Facades\DB;
 use App\Services\Arkan\ArkanIntegrationSettings;
 use App\Services\Arkan\ArkanSourceFactory;
+use App\Services\Arkan\ArkanSyncCoordinator;
 use App\Services\AuditLogger;
 use App\Support\AdminNavigation;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\App;
+use Illuminate\Support\Facades\DB;
 use Throwable;
 
 final class ArkanIntegrationController extends Controller
@@ -60,7 +60,6 @@ final class ArkanIntegrationController extends Controller
                     'history.sequence',
                     'history.observed_at',
                 ]),
-
 
         ]);
     }
