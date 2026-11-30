@@ -471,8 +471,8 @@ jobs:
         run: |
           python3 -m unittest scripts.tests.test_verify_release_capabilities -v
           python3 scripts/verify_release_capabilities.py --archive dist/update/FOODEX-Update.zip --target-version "$VERSION"
-      - name: Set up PHP for actual v125 to v127 ZIP acceptance
-        if: needs.plan.outputs.version == '1.0.127'
+      - name: Set up PHP for actual Dashboard ZIP upgrade acceptance
+        if: needs.plan.outputs.version == '1.0.127' || needs.plan.outputs.version == '1.0.128'
         uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
@@ -483,6 +483,10 @@ jobs:
         if: needs.plan.outputs.version == '1.0.127'
         shell: bash
         run: bash scripts/ci-127-upgrade.sh
+      - name: Verify 127 to 128 Dashboard Update ZIP against real MySQL data
+        if: needs.plan.outputs.version == '1.0.128'
+        shell: bash
+        run: bash scripts/ci-128-upgrade.sh
       - uses: actions/upload-artifact@v4
         with:
           name: release-dashboard-update-${{ github.sha }}
