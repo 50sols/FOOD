@@ -494,7 +494,7 @@ async function resolveTargetPulls(github, owner, repo, context) {
 // Owner directive 2026-11-30 (#2503): V2 is archived, not a worker queue.
 // This guard applies both to hourly sweeps and issue/PR event reconciliation.
 function isArchivedV2Issue(issue) {
-  return issue?.number === 2503 || /^V2(?:$|[\\s|:_-])/i.test(issue?.title || '');
+  return issue?.number === 2503 || /^V2(?:$|[ |:_-])/i.test(issue?.title || '');
 }
 
 async function runCore({ github, context, core, nowMs }) {
