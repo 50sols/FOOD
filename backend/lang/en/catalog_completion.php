@@ -4,9 +4,12 @@ return [
     'mixed_units' => [
         'action' => 'Selling units',
         'title' => 'Bag and carton selling',
-        'help' => 'The bag price is the base price. Carton price equals bag price × bags per carton. Both units may appear in one order.',
+        'help' => 'The bag price is the base price. Carton price equals bag price × bags per carton. Choose whether loose bags are allowed.',
         'bag_price' => 'Base bag price',
         'bags_per_carton' => 'Bags per carton',
+        'break_pack_policy' => 'Selling policy',
+        'policy_mixed' => 'Allow cartons and loose bags',
+        'policy_full_pack_only' => 'Full cartons only',
         'stock_note' => 'Inventory is consumed in bags, not carton counts.',
         'close' => 'Close',
         'cancel' => 'Cancel',
