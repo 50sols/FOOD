@@ -163,6 +163,8 @@ final class CatalogManagementController extends Controller
             'products.brand_id',
             'products.unit_id',
             'products.catalog_id',
+            DB::raw("(SELECT conversion_factor FROM product_selling_units WHERE product_selling_units.product_id = products.id AND product_selling_units.code = 'CARTON' LIMIT 1) as carton_quantity"),
+            DB::raw('(SELECT break_pack_policy FROM product_commercial_policies WHERE product_commercial_policies.product_id = products.id LIMIT 1) as carton_break_pack_policy'),
             'catalogs.store_id as catalog_store_id',
             'catalogs.channel as catalog_channel',
             'catalog_store.name as catalog_store_name',
@@ -777,6 +779,128 @@ final class CatalogManagementController extends Controller
         ], $request);
 
         return back()->with('status', $this->msg('تمت إضافة المنتج وصوره.', 'Product and images added.'));
+    }
+
+    /**
+     * Configure one native sellable carton as N base bags. This is FOODEX-owned
+     * catalog configuration and has no dependency on any ERP integration.
+     */
+    public function configureProductCarton(Request $request, int $product): RedirectResponse
+    {
+        $owner = $this->productOwner($product);
+        $storeId = (int) $owner->store_id;
+        $this->authorizeCatalogAction($request, 'catalog.manage', $storeId, (string) $owner->channel);
+        // Respect active Arkan ownership of base price and packaging quantities.
+        app(ArkanManagedProductGuard::class)->assertPriceEditable($product);
+        app(ArkanManagedProductGuard::class)->assertQuantityEditable($product);
+        $data = $request->validate([
+            'bag_price' => ['required', 'numeric', 'min:0', 'max:999999999'],
+            'bags_per_carton' => ['required', 'integer', 'between:2,10000'],
+            'break_pack_policy' => ['nullable', Rule::in(['mixed', 'full-pack-only'])],
+        ]);
+
+        $before = [
+            'price' => DB::table('store_products')->where('store_id', $storeId)
+                ->where('product_id', $product)->value('price'),
+            'carton' => DB::table('product_selling_units')->where('product_id', $product)
+                ->where('code', 'CARTON')->first(),
+            'break_pack_policy' => DB::table('product_commercial_policies')
+                ->where('product_id', $product)->value('break_pack_policy'),
+        ];
+
+        DB::transaction(function () use ($product, $storeId, $data): void {
+            $productRecord = DB::table('products')->where('id', $product)->lockForUpdate()
+                ->first(['unit_id', 'is_active']);
+            abort_if($productRecord === null, 404);
+            $baseUnit = DB::table('units')->where('id', $productRecord->unit_id)
+                ->first(['id', 'code', 'name']);
+            if ($baseUnit === null) {
+                throw ValidationException::withMessages([
+                    'bag_price' => [$this->msg('حدد وحدة الكيس الأساسية أولاً.', 'Select the base bag unit first.')],
+                ]);
+            }
+
+            $base = DB::table('product_selling_units')
+                ->where('product_id', $product)->where('is_base', true)
+                ->lockForUpdate()->first(['id']);
+            if ($base === null) {
+                DB::table('product_selling_units')->insert([
+                    'product_id' => $product,
+                    'unit_id' => $baseUnit->id,
+                    'code' => $baseUnit->code,
+                    'name' => $baseUnit->name,
+                    'conversion_factor' => 1,
+                    'price' => null,
+                    'is_base' => true,
+                    'is_active' => true,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            } else {
+                DB::table('product_selling_units')->where('id', $base->id)
+                    ->update(['conversion_factor' => 1, 'price' => null, 'is_active' => true, 'updated_at' => now()]);
+            }
+
+            $storeProduct = DB::table('store_products')
+                ->where('store_id', $storeId)->where('product_id', $product)->first(['id']);
+            if ($storeProduct === null) {
+                DB::table('store_products')->insert([
+                    'store_id' => $storeId, 'product_id' => $product,
+                    'price' => (float) $data['bag_price'], 'is_active' => (bool) $productRecord->is_active,
+                    'created_at' => now(), 'updated_at' => now(),
+                ]);
+            } else {
+                DB::table('store_products')->where('id', $storeProduct->id)->update([
+                    'price' => (float) $data['bag_price'], 'updated_at' => now(),
+                ]);
+            }
+
+            $existingCarton = DB::table('product_selling_units')
+                ->where('product_id', $product)->where('code', 'CARTON')
+                ->lockForUpdate()->first(['id']);
+            $values = [
+                'name' => 'Carton',
+                'conversion_factor' => (int) $data['bags_per_carton'],
+                'price' => null, // Derived from the current bag unit price.
+                'is_base' => false,
+                'is_active' => true,
+                'updated_at' => now(),
+            ];
+            if ($existingCarton === null) {
+                DB::table('product_selling_units')->insert([
+                    'product_id' => $product, 'code' => 'CARTON', 'unit_id' => null,
+                    ...$values, 'created_at' => now(),
+                ]);
+            } else {
+                DB::table('product_selling_units')->where('id', $existingCarton->id)->update($values);
+            }
+
+            $policy = DB::table('product_commercial_policies')
+                ->where('product_id', $product)->first(['id']);
+            if ($policy === null) {
+                DB::table('product_commercial_policies')->insert([
+                    'product_id' => $product, 'break_pack_policy' => $data['break_pack_policy'] ?? 'mixed',
+                    'created_at' => now(), 'updated_at' => now(),
+                ]);
+            } else {
+                DB::table('product_commercial_policies')->where('id', $policy->id)->update([
+                    'break_pack_policy' => $data['break_pack_policy'] ?? 'mixed', 'updated_at' => now(),
+                ]);
+            }
+        });
+
+        app(AuditLogger::class)->record(
+            'catalog.product.carton_configured',
+            $this->actor($request),
+            Product::query()->find($product),
+            $before,
+            ['store_id' => $storeId, 'bag_price' => (float) $data['bag_price'],
+                'bags_per_carton' => (int) $data['bags_per_carton'],
+                'break_pack_policy' => $data['break_pack_policy'] ?? 'mixed'],
+            $request,
+        );
+
+        return back()->with('status', __('catalog_completion.mixed_units.saved'));
     }
 
     public function updateProduct(Request $request, int $product): RedirectResponse

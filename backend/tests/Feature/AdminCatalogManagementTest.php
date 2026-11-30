@@ -837,6 +837,71 @@ class AdminCatalogManagementTest extends TestCase
         $this->actingAs($user)->get('/admin/catalog')->assertForbidden();
     }
 
+    public function test_native_product_carton_configuration_uses_bag_price_and_product_scope(): void
+    {
+        $owner = $this->superAdmin('en');
+        $principal = app(WholesalePrincipal::class);
+        $storeId = (int) $principal->storeId();
+        $catalogId = (int) app(CatalogOwnership::class)
+            ->defaultCatalogForStore($storeId, 'b2b')->id;
+        $unitId = (int) DB::table('units')->insertGetId([
+            'code' => 'QA-BAG', 'name' => 'Bag', 'decimal_places' => 0,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $productId = (int) DB::table('products')->insertGetId([
+            'catalog_id' => $catalogId, 'unit_id' => $unitId,
+            'sku' => 'QA-MIXED-BAGS', 'name' => 'QA Mixed Bags',
+            'is_active' => true, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('store_products')->insert([
+            'store_id' => $storeId, 'product_id' => $productId,
+            'price' => 2.0, 'is_active' => true,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        $this->actingAs($owner)
+            ->put(route('admin.catalog.products.carton', $productId), [
+                'bag_price' => 1.25, 'bags_per_carton' => 12,
+            ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('store_products', [
+            'store_id' => $storeId, 'product_id' => $productId, 'price' => 1.25,
+        ]);
+        $this->assertDatabaseHas('product_selling_units', [
+            'product_id' => $productId, 'code' => 'CARTON',
+            'conversion_factor' => 12, 'is_base' => false,
+            'price' => null,
+        ]);
+        $this->assertDatabaseHas('product_commercial_policies', [
+            'product_id' => $productId, 'break_pack_policy' => 'mixed',
+        ]);
+        $this->actingAs($owner)->get('/admin/catalog?tab=products')
+            ->assertOk()->assertSee('Bag and carton selling')
+            ->assertSee('Allow cartons and loose bags');
+
+        $this->actingAs($owner)
+            ->put(route('admin.catalog.products.carton', $productId), [
+                'bag_price' => 1.25, 'bags_per_carton' => 12,
+                'break_pack_policy' => 'full-pack-only',
+            ])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('product_commercial_policies', [
+            'product_id' => $productId, 'break_pack_policy' => 'full-pack-only',
+        ]);
+        $this->actingAs($owner)->get('/admin/catalog?tab=products')
+            ->assertOk()->assertSee('Full cartons only');
+
+        $this->actingAs($owner)
+            ->put(route('admin.catalog.products.carton', $productId), [
+                'bag_price' => 1.25, 'bags_per_carton' => 12,
+                'break_pack_policy' => 'invalid-policy',
+            ])->assertSessionHasErrors('break_pack_policy');
+
+        $this->actingAs($owner)
+            ->put(route('admin.catalog.products.carton', $productId), [
+                'bag_price' => 1.25, 'bags_per_carton' => 1,
+            ])->assertSessionHasErrors('bags_per_carton');
+    }
+
     private function superAdmin(string $locale): User
     {
         $user = User::query()->create([

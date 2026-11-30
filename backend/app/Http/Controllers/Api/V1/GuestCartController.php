@@ -180,23 +180,25 @@ class GuestCartController extends Controller
             $state['price'] = $pricing['price'];
         }
 
+        // One line per product AND selling unit: a carton and loose bags coexist.
+        $sellingUnitKey = strtoupper((string) ($selectedUnit['code'] ?? $sellingUnitCode));
         $item = CartItem::query()->firstOrNew([
             'cart_id' => $cart->id,
             'product_id' => $productId,
+            'selling_unit_key' => $sellingUnitKey,
         ]);
-
-        if ($item->exists && trim((string) ($item->selling_unit_code ?? '')) !== $sellingUnitCode) {
-            throw ValidationException::withMessages([
-                'selling_unit_code' => ['Remove the existing product line before changing its selling unit.'],
-            ]);
-        }
 
         $newQuantity = ($item->exists ? (float) $item->quantity : 0.0) + $quantity;
         if ($user instanceof User && $channel === 'b2b') {
             abort_unless(is_array($pricing), 500, 'B2B pricing context is unavailable.');
             $this->assertB2bQuantity($newQuantity, $pricing);
         }
-        $this->assertQuantityAvailable($state['available_quantity'], $newQuantity);
+        $otherQuantity = (float) CartItem::query()
+            ->where('cart_id', $cart->id)
+            ->where('product_id', $productId)
+            ->where('id', '!=', (int) ($item->getKey() ?? 0))
+            ->sum('quantity');
+        $this->assertQuantityAvailable($state['available_quantity'], $otherQuantity + $newQuantity);
 
         $item->quantity = $newQuantity;
         $item->selling_unit_code = $sellingUnitCode === '' ? null : $sellingUnitCode;
@@ -258,7 +260,12 @@ class GuestCartController extends Controller
             $this->assertB2bQuantity($quantity, $pricing);
             $state['price'] = $pricing['price'];
         }
-        $this->assertQuantityAvailable($state['available_quantity'], $quantity);
+        $otherQuantity = (float) CartItem::query()
+            ->where('cart_id', $cart->getKey())
+            ->where('product_id', $cartItem->product_id)
+            ->where('id', '!=', $cartItem->getKey())
+            ->sum('quantity');
+        $this->assertQuantityAvailable($state['available_quantity'], $otherQuantity + $quantity);
 
         $cartItem->quantity = $quantity;
         $cartItem->unit_price_snapshot = $state['price'];
@@ -382,17 +389,17 @@ class GuestCartController extends Controller
                 $targetItem = CartItem::query()->firstOrNew([
                     'cart_id' => $target->getKey(),
                     'product_id' => $guestItem->product_id,
+                    'selling_unit_key' => (string) $guestItem->selling_unit_key,
                 ]);
-
-                if ($targetItem->exists && trim((string) ($targetItem->selling_unit_code ?? ''))
-                    !== trim((string) ($guestItem->selling_unit_code ?? ''))) {
-                    abort(409, 'Cart merge requires one selling unit per product. Remove a conflicting line first.');
-                }
 
                 $quantity = ($targetItem->exists ? (float) $targetItem->quantity : 0.0)
                     + (float) $guestItem->quantity;
-
-                $this->assertQuantityAvailable($state['available_quantity'], $quantity);
+                $otherQuantity = (float) CartItem::query()
+                    ->where('cart_id', $target->getKey())
+                    ->where('product_id', $guestItem->product_id)
+                    ->where('id', '!=', (int) ($targetItem->getKey() ?? 0))
+                    ->sum('quantity');
+                $this->assertQuantityAvailable($state['available_quantity'], $otherQuantity + $quantity);
 
                 $targetItem->quantity = $quantity;
                 $targetItem->selling_unit_code = $guestItem->selling_unit_code;

@@ -2119,6 +2119,25 @@ void main() {
     },
   );
 
+  testWidgets(
+    'wholesale cart renders two independent rows for one product in mixed units',
+    (tester) async {
+      await tester.pumpWidget(
+        const FoodexCustomerApp(
+          session: b2b,
+          initialRoute: '/b2b/cart?channel=wholesale&store_id=70',
+          b2bApi: _StaticB2bApi(),
+          wholesaleCommerceApi: _MixedUnitWholesaleCommerceApi(),
+        ),
+      );
+      await _pumpCustomerFrames(tester);
+      expect(find.byKey(const ValueKey('b2b-cart-data')), findsOneWidget);
+      expect(find.byKey(const ValueKey('b2b-cart-plus-101')), findsOneWidget);
+      expect(find.byKey(const ValueKey('b2b-cart-plus-102')), findsOneWidget);
+      expect(find.text('كرتونة'), findsOneWidget);
+    },
+  );
+
   testWidgets('B2B cart exposes authoritative checkout action', (tester) async {
     await tester.pumpWidget(
       const FoodexCustomerApp(
@@ -4988,6 +5007,46 @@ class _FailFirstWholesaleCartApi extends _ReorderWholesaleCommerceApi {
     }
     return super.cart(storeId);
   }
+}
+
+class _MixedUnitWholesaleCommerceApi extends _FakeWholesaleCommerceApi {
+  const _MixedUnitWholesaleCommerceApi() : super(null);
+
+  @override
+  Future<Object?> cart(int storeId) async => const {
+        'store_id': 70,
+        'currency': 'EGP',
+        'subtotal': 17.5,
+        'grand_total': 17.5,
+        'items': [
+          {
+            'id': 101,
+            'product': {'id': 9, 'name': 'Rice'},
+            'quantity': 1,
+            'base_quantity': 12,
+            'selling_unit_code': 'CARTON',
+            'selling_unit_name': 'Carton',
+            'selling_unit_conversion_factor': 12,
+            'unit_price_snapshot': 15,
+            'line_total': 15,
+            'is_available': true,
+            'available_quantity': 20,
+          },
+          {
+            'id': 102,
+            'product': {'id': 9, 'name': 'Rice'},
+            'quantity': 2,
+            'base_quantity': 2,
+            'selling_unit_code': 'BAG',
+            'selling_unit_name': 'Bag',
+            'selling_unit_conversion_factor': 1,
+            'unit_price_snapshot': 1.25,
+            'line_total': 2.5,
+            'is_available': true,
+            'available_quantity': 20,
+          }
+        ],
+      };
 }
 
 class _FakeWholesaleCommerceApi implements WholesaleCommerceApi {

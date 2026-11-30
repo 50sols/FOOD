@@ -12,6 +12,7 @@ use App\Models\Cart;
 use App\Models\CartItem;
 use App\Models\Promotion;
 use App\Models\User;
+use App\Services\Arkan\ArkanPriceAuthority;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -226,7 +227,10 @@ final class CommerceQuoteService
                     $line['selling_unit_barcode'] = $unit['barcode'];
                     $line['quantity_conversion_factor'] = (float) $unit['conversion_factor'];
 
-                    if ($line['is_available'] && $unit['price'] !== null) {
+                    // An imported fixed package price must not bypass the
+                    // current customer's authoritative Arkan B2B price tier.
+                    if ($line['is_available'] && $unit['price'] !== null
+                        && ! ($channel === 'b2b' && app(ArkanPriceAuthority::class)->isAuthoritative($productId))) {
                         $line['unit_price'] = round(
                             (float) $unit['price'] / (float) $unit['conversion_factor'],
                             3,
@@ -248,6 +252,53 @@ final class CommerceQuoteService
             }
 
             $lines[] = $line;
+        }
+
+        // Separate carton/bag lines must still share one authoritative stock and
+        // commercial quota balance in base units. Per-line checks alone oversell.
+        $totalsByProduct = [];
+        foreach ($lines as $line) {
+            $productId = (int) $line['product_id'];
+            $totalsByProduct[$productId] = ($totalsByProduct[$productId] ?? 0.0)
+                + (float) $line['quantity'];
+        }
+        $aggregateUnavailable = [];
+        foreach ($lines as $line) {
+            $productId = (int) $line['product_id'];
+            if (isset($aggregateUnavailable[$productId])) {
+                continue;
+            }
+            $baseTotal = $totalsByProduct[$productId];
+            $notEnoughStock = $line['available_quantity'] !== null
+                && $baseTotal > (float) $line['available_quantity'] + 0.0001;
+            $legacyCustomerId = $customer?->legacy_customer_id === null
+                ? null : (int) $customer->legacy_customer_id;
+            $policy = app(CommercialPolicyService::class)->evaluate(
+                $productId, $legacyCustomerId, 'customer', $baseTotal,
+            );
+            if ($notEnoughStock || ! $policy['allowed']) {
+                if ($strict) {
+                    throw ValidationException::withMessages([
+                        'items' => ['Combined selling units exceed available stock or commercial limits.'],
+                    ]);
+                }
+                $aggregateUnavailable[$productId] = true;
+            }
+        }
+        if ($aggregateUnavailable !== []) {
+            $hasUnavailableItems = true;
+            $subtotal = 0.0;
+            foreach ($lines as &$line) {
+                if (isset($aggregateUnavailable[(int) $line['product_id']])) {
+                    $line['is_available'] = false;
+                    $line['availability_state'] = 'OUT_OF_STOCK';
+                    $line['line_total'] = null;
+                    $line['line_subtotal'] = null;
+                } elseif ($line['line_total'] !== null) {
+                    $subtotal += (float) $line['line_total'];
+                }
+            }
+            unset($line);
         }
 
         $subtotal = round($subtotal, 3);

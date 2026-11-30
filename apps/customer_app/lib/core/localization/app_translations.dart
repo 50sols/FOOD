@@ -695,6 +695,7 @@ class AppTranslations extends InheritedWidget {
     'b2b.order.failure.order_issue': 'مشكلة في الطلب',
     'b2b.order.failure.other': 'سبب آخر',
     'b2b.cart.title': 'سلة الجملة',
+    'b2b.cart.carton': 'كرتونة',
     'b2b.cart.subtitle':
         'الأسعار والحد الأدنى والتوفر يعاد التحقق منها من الخادم',
     'b2b.cart.empty': 'السلة فارغة',
@@ -1479,6 +1480,7 @@ class AppTranslations extends InheritedWidget {
     'b2b.order.failure.order_issue': 'Order issue',
     'b2b.order.failure.other': 'Other reason',
     'b2b.cart.title': 'Wholesale cart',
+    'b2b.cart.carton': 'Carton',
     'b2b.cart.subtitle':
         'Prices, minimums and availability are rechecked by the server',
     'b2b.cart.empty': 'The cart is empty',

@@ -11,6 +11,7 @@ class DriverOrderItem {
     this.unit = '',
     this.note = '',
     this.quantityConversionFactor = 1,
+    this.baseQuantity = 0,
     this.packSize = 0,
     this.caseSize = 0,
     this.unitPrice = 0,
@@ -24,6 +25,7 @@ class DriverOrderItem {
   final String note;
   final double quantity;
   final double quantityConversionFactor;
+  final double baseQuantity;
   final double packSize;
   final double caseSize;
   final double unitPrice;

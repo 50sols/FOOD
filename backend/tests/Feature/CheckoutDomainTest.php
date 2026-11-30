@@ -214,6 +214,59 @@ class CheckoutDomainTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_carton_and_two_bags_share_one_stock_reservation_but_keep_two_invoice_lines(): void
+    {
+        DB::table('inventories')->where('warehouse_id', $this->warehouseId)
+            ->where('product_id', $this->productId)->update(['quantity' => 20]);
+        DB::table('product_selling_units')->insert([
+            'product_id' => $this->productId, 'unit_id' => null,
+            'code' => 'CARTON', 'name' => 'Carton', 'conversion_factor' => 12,
+            'price' => null, 'is_base' => false, 'is_active' => true,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        $this->postJson('/api/v1/cart/items', [
+            'store_id' => $this->storeId, 'product_id' => $this->productId,
+            'quantity' => 1, 'selling_unit_code' => 'CARTON',
+        ])->assertCreated();
+        $this->postJson('/api/v1/cart/items', [
+            'store_id' => $this->storeId, 'product_id' => $this->productId,
+            'quantity' => 2, 'selling_unit_code' => 'EA-CHECKOUT',
+        ])->assertCreated()->assertJsonCount(2, 'items')->assertJsonPath('subtotal', 17.5);
+
+        $response = $this->withHeader('Idempotency-Key', 'mixed-carton-bags-0001')
+            ->postJson('/api/v1/checkout', [
+                'store_id' => $this->storeId, 'address_id' => $this->address->id,
+                'payment_method' => 'cash_on_delivery',
+            ])->assertCreated()->assertJsonPath('subtotal', 17.5);
+
+        $orderId = (int) $response->json('id');
+        $this->assertSame(2, DB::table('order_items')->where('order_id', $orderId)->count());
+        $this->assertEquals(14, (float) DB::table('order_items')
+            ->where('order_id', $orderId)->sum('base_quantity'));
+        $this->assertDatabaseHas('order_items', [
+            'order_id' => $orderId, 'selling_unit_code_snapshot' => 'CARTON',
+            'selling_unit_quantity' => 1, 'base_quantity' => 12,
+        ]);
+        $this->assertDatabaseHas('order_items', [
+            'order_id' => $orderId, 'selling_unit_code_snapshot' => 'EA-CHECKOUT',
+            'selling_unit_quantity' => 2, 'base_quantity' => 2,
+        ]);
+        $this->assertDatabaseHas('inventories', [
+            'warehouse_id' => $this->warehouseId, 'product_id' => $this->productId,
+            'reserved_quantity' => 14,
+        ]);
+        $this->assertSame(1, DB::table('stock_movements')
+            ->where('reference_type', 'order')->where('reference_id', $orderId)
+            ->where('type', 'reserve')->count());
+        $this->assertDatabaseHas('stock_movements', [
+            'reference_type' => 'order', 'reference_id' => $orderId,
+            'type' => 'reserve', 'quantity' => 14,
+        ]);
+        $invoiceId = DB::table('invoices')->where('order_id', $orderId)->value('id');
+        $this->assertSame(2, DB::table('invoice_items')->where('invoice_id', $invoiceId)->count());
+    }
+
     public function test_checkout_creates_order_payment_history_audit_and_stock_reservation(): void
     {
         $this->addCartItem(2);

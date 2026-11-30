@@ -1,2 +1,2 @@
-const customerAppVersion = '1.0.127';
+const customerAppVersion = '1.0.128';
 const customerUiCommitMarker = '707f201';
