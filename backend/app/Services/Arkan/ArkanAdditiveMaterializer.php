@@ -424,6 +424,14 @@ final class ArkanAdditiveMaterializer
             return 'conflicts';
         }
 
+        // An absent source column is not an instruction to unassign a customer.
+        // Only an explicitly present blank/zero value can represent an unassignment.
+        if (! array_key_exists('SalesRepId', $row)) {
+            $this->conflict('wh_Customers', $sourceKey, 'missing_assignment_column');
+
+            return 'conflicts';
+        }
+
         $sourceRep = trim((string) ($row['SalesRepId'] ?? ''));
         $repId = null;
         if ($sourceRep !== '' && $sourceRep !== '0') {
