@@ -315,6 +315,23 @@ class ArkanAdditiveMaterializerTest extends TestCase
             DB::table('products')->where('id', $productId)->value('name'));
     }
 
+    public function test_apply_cannot_import_a_different_configured_arkan_environment(): void
+    {
+        config()->set('arkan.allow_real_source_trials', true);
+        $settings = app(ArkanIntegrationSettings::class);
+        $settings->save([
+            'environment' => 'production', 'mode' => 'direct_sql',
+            'host' => 'arkan.example.test', 'database' => 'Foodex',
+            'port' => 1433, 'username' => 'read_only',
+            'enabled' => true, 'customers_enabled' => true,
+        ]);
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('active, approved source environment');
+        // Rejected before any connector or SQL Server connection is made.
+        app(ArkanSyncCoordinator::class)->run('customers', 'local', 'apply', 1);
+    }
+
     public function test_real_arkan_source_execution_remains_locked_before_owner_acceptance(): void
     {
         config()->set('arkan.allow_real_source_trials', false);

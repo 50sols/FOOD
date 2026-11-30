@@ -56,8 +56,11 @@ final class ArkanSyncCoordinator
             'assignments' => 'assignments_enabled',
         };
 
-        if ($mode === 'apply' && (! $snapshot['enabled'] || ! $snapshot[$flag])) {
-            throw new RuntimeException('Arkan import must be explicitly enabled for this domain.');
+        if ($mode === 'apply'
+            && (! $snapshot['enabled'] || ! $snapshot[$flag]
+                || $environment !== $snapshot['environment']
+                || (app()->environment('production') && $environment !== 'production'))) {
+            throw new RuntimeException('Arkan import requires the active, approved source environment and domain.');
         }
 
         // Products need a stable B2B store catalog and unit, not a user-entered arbitrary ID.
