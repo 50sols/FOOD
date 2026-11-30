@@ -96,7 +96,7 @@ class ArkanAdditiveMaterializerTest extends TestCase
         $this->assertSame(0, DB::table('arkan_rep_assignment_events')->count());
         $this->assertDatabaseHas('arkan_import_conflicts', [
             'source_table' => 'wh_Customers', 'source_key' => '913',
-            'reason' => 'inconsistent_assignment_customer_link',
+            'reason' => 'inconsistent_assignment_source_mapping',
         ]);
     }
 
@@ -142,7 +142,7 @@ class ArkanAdditiveMaterializerTest extends TestCase
         $this->assertSame(2, DB::table('b2b_accounts')->count());
         $this->assertDatabaseHas('arkan_import_conflicts', [
             'source_table' => 'wh_Customers', 'source_key' => '701',
-            'reason' => 'inconsistent_b2b_customer_link',
+            'reason' => 'inconsistent_historical_source_mapping',
         ]);
     }
 
@@ -188,7 +188,7 @@ class ArkanAdditiveMaterializerTest extends TestCase
         $this->assertSame(2, DB::table('platform_customers')->count());
         $this->assertDatabaseHas('arkan_import_conflicts', [
             'source_table' => 'wh_Customers', 'source_key' => '811',
-            'reason' => 'inconsistent_platform_customer_link',
+            'reason' => 'inconsistent_historical_source_mapping',
         ]);
     }
 
@@ -606,7 +606,7 @@ class ArkanAdditiveMaterializerTest extends TestCase
         $this->assertSame(0, DB::table('addresses')->count());
         $this->assertDatabaseHas('arkan_import_conflicts', [
             'source_table' => 'wh_Customers', 'source_key' => '771',
-            'reason' => 'duplicate_customer_target_identity',
+            'reason' => 'inconsistent_historical_source_mapping',
         ]);
     }
 
@@ -641,7 +641,7 @@ class ArkanAdditiveMaterializerTest extends TestCase
         $this->assertSame(1, $conflicts['conflicts']);
         $this->assertDatabaseHas('arkan_import_conflicts', [
             'source_table' => 'wh_Items', 'source_key' => '872',
-            'reason' => 'duplicate_product_target_identity',
+            'reason' => 'inconsistent_historical_source_mapping',
         ]);
 
         config()->set('arkan.allow_runtime_authority', true);
