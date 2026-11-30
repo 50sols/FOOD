@@ -9,6 +9,7 @@ use App\Services\Arkan\ArkanPriceAuthority;
 use App\Services\Arkan\ArkanStockAuthority;
 use App\Services\Arkan\ArkanStockObservations;
 use App\Services\Arkan\ArkanSyncCoordinator;
+use App\Services\WholesalePrincipal;
 use Carbon\CarbonImmutable;
 use Database\Seeders\CoreReferenceSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -270,9 +271,7 @@ class ArkanAdditiveMaterializerTest extends TestCase
 
     public function test_arkan_package_import_preserves_existing_native_base_unit(): void
     {
-        $storeId = (int) DB::table('stores')
-            ->join('store_types', 'stores.store_type_id', '=', 'store_types.id')
-            ->where('store_types.code', 'B2B')->value('stores.id');
+        $storeId = app(WholesalePrincipal::class)->storeId();
         $catalogId = (int) DB::table('catalogs')->insertGetId([
             'store_id' => $storeId, 'channel' => 'b2b',
             'code' => 'QA-ARKAN-NATIVE', 'name' => 'Native Arkan Test',
