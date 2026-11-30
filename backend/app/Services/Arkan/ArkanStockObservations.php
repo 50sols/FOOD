@@ -24,7 +24,8 @@ final class ArkanStockObservations
     ): bool {
         if ($productId < 1 || ! preg_match('/^[1-9][0-9]*$/D', $sourceItemKey)
             || trim($warehouseKey) === '' || mb_strlen($warehouseKey) > 190
-            || ! is_numeric($quantity) || ! is_finite((float) $quantity)) {
+            || ! is_numeric($quantity) || ! is_finite((float) $quantity)
+            || $observedAt->greaterThan(CarbonImmutable::now()->addSeconds(30))) {
             throw new InvalidArgumentException('Invalid Arkan stock observation.');
         }
 

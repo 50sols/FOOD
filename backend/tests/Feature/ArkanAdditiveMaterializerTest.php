@@ -98,6 +98,54 @@ class ArkanAdditiveMaterializerTest extends TestCase
         ]);
     }
 
+    public function test_corrupted_b2b_mapping_is_quarantined_without_linking_another_customer_account(): void
+    {
+        $importer = app(ArkanAdditiveMaterializer::class);
+        $importer->apply('customers', [['ID' => 701, 'Name_Ar' => 'B2B One']], 1);
+        $importer->apply('customers', [['ID' => 702, 'Name_Ar' => 'B2B Two']], 1);
+
+        $other = (int) DB::table('arkan_import_links')
+            ->where('source_table', 'wh_Customers')
+            ->where('source_key', '702')
+            ->where('target_table', 'b2b_customers')->value('target_id');
+        DB::table('arkan_import_links')
+            ->where('source_table', 'wh_Customers')
+            ->where('source_key', '701')
+            ->where('target_table', 'b2b_customers')
+            ->update(['target_id' => $other]);
+
+        $result = $importer->apply('customers', [['ID' => 701, 'Name_Ar' => 'B2B One']], 1);
+        $this->assertSame(1, $result['conflicts']);
+        $this->assertSame(2, DB::table('b2b_accounts')->count());
+        $this->assertDatabaseHas('arkan_import_conflicts', [
+            'source_table' => 'wh_Customers', 'source_key' => '701',
+            'reason' => 'inconsistent_b2b_customer_link',
+        ]);
+    }
+
+    public function test_import_rejects_source_customer_linked_to_native_b2c_identity(): void
+    {
+        $id = (int) DB::table('customers')->insertGetId([
+            'name' => 'Retail-only', 'type' => 'b2c',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('arkan_import_links')->insert([
+            'source_system' => 'foodex_sqlserver',
+            'source_table' => 'wh_Customers', 'source_key' => '703',
+            'target_table' => 'customers', 'target_id' => $id,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $result = app(ArkanAdditiveMaterializer::class)->apply(
+            'customers', [['ID' => 703, 'Name_Ar' => 'Arkan Source']], 1,
+        );
+        $this->assertSame(1, $result['conflicts']);
+        $this->assertSame(0, DB::table('b2b_accounts')->count());
+        $this->assertDatabaseHas('arkan_import_conflicts', [
+            'source_table' => 'wh_Customers', 'source_key' => '703',
+            'reason' => 'non_b2b_customer_link',
+        ]);
+    }
+
     public function test_customer_phone_collision_is_quarantined_without_merge_or_overwrite(): void
     {
         DB::table('customers')->insert([

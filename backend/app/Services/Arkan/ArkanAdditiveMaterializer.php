@@ -49,6 +49,37 @@ final class ArkanAdditiveMaterializer
         }
 
         $customerId = $this->existingTarget('wh_Customers', $sourceKey, 'customers');
+        // Mapped identities are authoritative only when their linked entities
+        // still belong to the same B2B customer. Never splice a B2C identity or
+        // another source customer's account into the import.
+        if ($customerId !== null && DB::table('customers')
+            ->where('id', $customerId)->where('type', '!=', 'b2b')->exists()) {
+            $this->conflict('wh_Customers', $sourceKey, 'non_b2b_customer_link');
+
+            return 'conflicts';
+        }
+        $mappedB2bId = $this->existingTarget('wh_Customers', $sourceKey, 'b2b_customers');
+        if ($mappedB2bId !== null) {
+            $mappedLegacyId = DB::table('b2b_customers')
+                ->where('id', $mappedB2bId)->value('legacy_customer_id');
+            if ($customerId === null || $mappedLegacyId === null || (int) $mappedLegacyId !== $customerId) {
+                $this->conflict('wh_Customers', $sourceKey, 'inconsistent_b2b_customer_link');
+
+                return 'conflicts';
+            }
+        }
+        $mappedAccountId = $this->existingTarget('wh_Customers', $sourceKey, 'b2b_accounts');
+        if ($mappedAccountId !== null) {
+            $mappedAccount = DB::table('b2b_accounts')->where('id', $mappedAccountId)
+                ->first(['customer_id', 'b2b_customer_id']);
+            if ($customerId === null || $mappedAccount === null
+                || (int) $mappedAccount->customer_id !== $customerId
+                || ($mappedB2bId !== null && (int) $mappedAccount->b2b_customer_id !== $mappedB2bId)) {
+                $this->conflict('wh_Customers', $sourceKey, 'inconsistent_b2b_account_link');
+
+                return 'conflicts';
+            }
+        }
         if ($customerId !== null && ! DB::table('customers')->where('id', $customerId)->exists()) {
             $this->conflict('wh_Customers', $sourceKey, 'deleted_legacy_customer');
 
@@ -258,7 +289,8 @@ final class ArkanAdditiveMaterializer
         } else {
             $owningCatalog = DB::table('products')->where('id', $id)->value('catalog_id');
             if ($owningCatalog !== null && ! DB::table('catalogs')
-                ->where('id', $owningCatalog)->where('store_id', $storeId)->exists()) {
+                ->where('id', $owningCatalog)->where('store_id', $storeId)
+                ->where('channel', 'b2b')->where('is_migration_quarantine', false)->exists()) {
                 $this->conflict('wh_Items', $sourceKey, 'cross_store_product_link');
 
                 return 'conflicts';

@@ -6,6 +6,7 @@ use App\Services\Arkan\ArkanStockObservations;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
 use Tests\TestCase;
 
 class ArkanStockObservationsTest extends TestCase
@@ -44,6 +45,13 @@ class ArkanStockObservationsTest extends TestCase
         $this->assertFalse($service->currentAllocation('124', 'wh-2', 75, '0')['stale']);
         $this->assertSame('150.000', $service->currentAllocation('124', 'wh-2', 75, '0')['saleable']);
         $this->assertSame(2, DB::table('arkan_stock_observations')->where('source_item_key', '124')->count());
+    }
+
+    public function test_future_source_stock_snapshot_is_rejected_before_storage(): void
+    {
+        $service = app(ArkanStockObservations::class);
+        $this->expectException(InvalidArgumentException::class);
+        $service->append(901, '126', 'wh-3', '100', CarbonImmutable::now()->addMinutes(2));
     }
 
     public function test_without_observation_fails_closed(): void
