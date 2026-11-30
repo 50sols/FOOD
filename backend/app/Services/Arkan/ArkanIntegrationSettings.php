@@ -18,6 +18,9 @@ final class ArkanIntegrationSettings
             'environment' => 'local',
             'customers_enabled' => false,
             'products_enabled' => false,
+            'representatives_enabled' => false,
+            'assignments_enabled' => false,
+            'stock_allocation_percent' => 75,
             'revision' => 0,
             'connections' => [
                 'local' => $this->defaultConnection(),
@@ -58,6 +61,9 @@ final class ArkanIntegrationSettings
             'environment' => $environment,
             'customers_enabled' => (bool) $state['customers_enabled'],
             'products_enabled' => (bool) $state['products_enabled'],
+            'representatives_enabled' => (bool) $state['representatives_enabled'],
+            'assignments_enabled' => (bool) $state['assignments_enabled'],
+            'stock_allocation_percent' => (int) $state['stock_allocation_percent'],
             'revision' => (int) $state['revision'],
             'connection' => [
                 'mode' => $connection['mode'],
@@ -111,6 +117,9 @@ final class ArkanIntegrationSettings
             $state['enabled'] = (bool) ($input['enabled'] ?? false);
             $state['customers_enabled'] = (bool) ($input['customers_enabled'] ?? false);
             $state['products_enabled'] = (bool) ($input['products_enabled'] ?? false);
+            $state['representatives_enabled'] = (bool) ($input['representatives_enabled'] ?? false);
+            $state['assignments_enabled'] = (bool) ($input['assignments_enabled'] ?? false);
+            $state['stock_allocation_percent'] = min(100, max(0, (int) ($input['stock_allocation_percent'] ?? 75)));
             $state['revision']++;
 
             $setting = Setting::query()
