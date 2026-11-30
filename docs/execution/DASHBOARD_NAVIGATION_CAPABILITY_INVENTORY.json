@@ -591,6 +591,7 @@
         "admin.production-dataset-switch.index",
         "admin.production-launch.index",
         "admin.system-update.index",
+        "admin.arkan-integration.index",
         "admin.translations.index"
       ],
       "route_path": [
@@ -605,6 +606,7 @@
         "/admin/settings/production-dataset",
         "/admin/settings/production-launch",
         "/admin/settings/system-update",
+        "/admin/settings/arkan",
         "/admin/settings/translations"
       ],
       "controller_view": "Resolved by current named-route authority; canonical surface owner: Settings Center",
