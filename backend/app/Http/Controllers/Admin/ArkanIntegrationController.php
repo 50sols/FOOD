@@ -36,13 +36,15 @@ final class ArkanIntegrationController extends Controller
         $activeTab = in_array($request->query('tab'), ['schedules', 'reports'], true)
             ? $request->query('tab') : 'connection';
 
-        $schedules = DB::table('arkan_sync_schedules')
+        $schedulesQuery = DB::table('arkan_sync_schedules')
             ->join('stores', 'stores.id', '=', 'arkan_sync_schedules.store_id')
-            ->select('arkan_sync_schedules.*', 'stores.name as store_name')
-            ->orderBy('environment')->orderBy('domain')->orderBy('store_name')->get();
-        $selectedSchedule = $schedules->first(
-            static fn (object $schedule): bool => (int) $schedule->id === (int) $request->query('edit', 0),
-        );
+            ->select('arkan_sync_schedules.*', 'stores.name as store_name');
+        $selectedSchedule = $request->integer('edit') > 0
+            ? (clone $schedulesQuery)->where('arkan_sync_schedules.id', $request->integer('edit'))->first()
+            : null;
+        $schedules = $schedulesQuery
+            ->orderBy('environment')->orderBy('domain')->orderBy('store_name')
+            ->paginate(12, ['*'], 'schedule_page')->withQueryString();
 
         $runQuery = DB::table('arkan_sync_runs')
             ->leftJoin('stores', 'stores.id', '=', 'arkan_sync_runs.store_id')
