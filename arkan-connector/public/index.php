@@ -45,7 +45,12 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET') {
 }
 
 $secure = ! empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off';
-if (! $secure && getenv('ARKAN_CONNECTOR_LOCAL_TEST_ONLY') !== '1') {
+// A test flag must never allow remote callers to transmit Bearer credentials
+// over plaintext. Permit HTTP only for a strictly loopback-to-loopback test.
+$localHttpTest = getenv('ARKAN_CONNECTOR_LOCAL_TEST_ONLY') === '1'
+    && in_array((string) ($_SERVER['REMOTE_ADDR'] ?? ''), ['127.0.0.1', '::1'], true)
+    && in_array((string) ($_SERVER['SERVER_ADDR'] ?? ''), ['127.0.0.1', '::1'], true);
+if (! $secure && ! $localHttpTest) {
     respond(403, ['ok' => false, 'error' => 'tls_required']);
 }
 
