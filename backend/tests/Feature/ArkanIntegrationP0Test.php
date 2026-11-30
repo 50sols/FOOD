@@ -81,6 +81,11 @@ class ArkanIntegrationP0Test extends TestCase
         $this->assertFalse($settings->snapshot()['enabled']);
         $this->assertFalse($settings->snapshot()['products_enabled']);
 
+        $this->actingAs($admin)->get('/admin/settings/arkan?environment=local')
+            ->assertOk()
+            ->assertSee('127.0.0.1')
+            ->assertDontSee('prod-private-token');
+
         $this->actingAs($admin)->get('/admin/settings/arkan')
             ->assertOk()
             ->assertDontSee('prod-private-token')

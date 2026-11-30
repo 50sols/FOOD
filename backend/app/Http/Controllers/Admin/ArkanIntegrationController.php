@@ -32,7 +32,9 @@ final class ArkanIntegrationController extends Controller
             'user' => $user,
             'navGroups' => $this->navigation->groupsFor($user),
             'navContext' => 'administration_hub',
-            'state' => $this->settings->snapshot(),
+            'state' => $this->settings->snapshot(is_string($request->query('environment'))
+                ? $request->query('environment')
+                : null),
         ]);
     }
 

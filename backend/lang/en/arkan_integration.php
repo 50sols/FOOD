@@ -12,6 +12,7 @@ return [
     'configuration' => 'Connection settings',
     'enabled' => 'Enable Arkan connection profile',
     'environment' => 'Environment',
+    'view_environment' => 'View saved environment',
     'local' => 'Local development / restored backup',
     'production' => 'Production',
     'method' => 'Connection method',

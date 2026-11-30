@@ -15,7 +15,8 @@ body{margin:0;background:var(--foodex-background);color:var(--foodex-ink)}
 .arkan-fields input,.arkan-fields select{width:100%;min-height:44px;min-width:0;padding:8px 10px;border:1px solid var(--foodex-border);border-radius:9px;font:inherit;box-sizing:border-box}
 .arkan-fields .wide{grid-column:1/-1}
 .arkan-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
-.arkan-actions button{min-height:44px}
+.arkan-actions button,.arkan-actions select{min-height:44px}
+.arkan-actions label{display:grid;gap:6px}
 .arkan-notice{padding:12px;background:var(--foodex-green-soft);border-radius:10px}
 .arkan-summary{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .arkan-summary>div{border:1px solid var(--foodex-border);border-radius:10px;padding:12px}
@@ -50,15 +51,20 @@ body{margin:0;background:var(--foodex-background);color:var(--foodex-ink)}
 @if($errors->any())<div class="foodex-state" role="alert">{{ $errors->first() }}</div>@endif
 <section class="arkan-card" aria-labelledby="arkan-config-title">
 <h2 id="arkan-config-title">{{ __('arkan_integration.configuration') }}</h2>
+<form action="{{ route('admin.arkan-integration.index') }}" method="get" class="arkan-actions">
+<label>{{ __('arkan_integration.environment') }}
+<select name="environment" aria-label="{{ __('arkan_integration.environment') }}">
+<option value="local" @selected($state['environment']==='local')>{{ __('arkan_integration.local') }}</option>
+<option value="production" @selected($state['environment']==='production')>{{ __('arkan_integration.production') }}</option>
+</select>
+</label>
+<button class="foodex-primary" type="submit">{{ __('arkan_integration.view_environment') }}</button>
+</form>
 <form action="{{ route('admin.arkan-integration.update') }}" method="post" class="arkan-fields" data-mutation-lock>
 @csrf
 @method('PUT')
 <label class="wide"><span><input type="checkbox" name="enabled" value="1" @checked($state['enabled'])> {{ __('arkan_integration.enabled') }}</span></label>
-<label>{{ __('arkan_integration.environment') }}
-<select name="environment" required>
-<option value="local" @selected($state['environment']==='local')>{{ __('arkan_integration.local') }}</option>
-<option value="production" @selected($state['environment']==='production')>{{ __('arkan_integration.production') }}</option>
-</select></label>
+<input type="hidden" name="environment" value="{{ $state['environment'] }}">
 <label>{{ __('arkan_integration.method') }}
 <select name="mode" required>
 <option value="direct_sql" @selected($state['connection']['mode']==='direct_sql')>{{ __('arkan_integration.direct_sql') }}</option>

@@ -45,10 +45,12 @@ final class ArkanIntegrationSettings
      *
      * @return array<string, mixed>
      */
-    public function snapshot(): array
+    public function snapshot(?string $requestedEnvironment = null): array
     {
         $state = $this->load();
-        $environment = (string) $state['environment'];
+        $environment = in_array($requestedEnvironment, ['local', 'production'], true)
+            ? $requestedEnvironment
+            : (string) $state['environment'];
         $connection = $state['connections'][$environment];
 
         return [
