@@ -6,7 +6,10 @@ use App\Services\Arkan\ArkanAdditiveMaterializer;
 use App\Services\Arkan\ArkanIntegrationSettings;
 use App\Services\Arkan\ArkanManagedProductGuard;
 use App\Services\Arkan\ArkanPriceAuthority;
+use App\Services\Arkan\ArkanStockAuthority;
+use App\Services\Arkan\ArkanStockObservations;
 use App\Services\Arkan\ArkanSyncCoordinator;
+use Carbon\CarbonImmutable;
 use Database\Seeders\CoreReferenceSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -201,6 +204,32 @@ class ArkanAdditiveMaterializerTest extends TestCase
             $blocked = true;
         }
         $this->assertTrue($blocked);
+
+        // Runtime approval can be revoked independently of saved integration settings.
+        // Until an administrator changes the master switch, FOODEX still must fall back
+        // to native prices, stock and edit permissions without contacting Arkan.
+        $settings->save([...$config, 'stock_authority_enabled' => true]);
+        app(ArkanStockObservations::class)->append(
+            $productId, '54', 'synthetic-warehouse', '35', CarbonImmutable::now(),
+        );
+        $quantityBlocked = false;
+        try {
+            app(ArkanManagedProductGuard::class)->assertQuantityEditable($productId);
+        } catch (ValidationException $exception) {
+            $quantityBlocked = true;
+        }
+        $this->assertTrue($quantityBlocked);
+        $this->assertSame(0.0, app(ArkanStockAuthority::class)
+            ->availableForWarehouse($productId, 999999, 100.0, 0.0));
+
+        config()->set('arkan.allow_runtime_authority', false);
+        $this->assertFalse(app(ArkanPriceAuthority::class)->isAuthoritative($productId));
+        $this->assertSame(99.0, app(ArkanPriceAuthority::class)
+            ->apply($original, $targets, null)[$storeId.':'.$productId]['price']);
+        $this->assertNull(app(ArkanStockAuthority::class)
+            ->availableForWarehouse($productId, 999999, 100.0, 0.0));
+        app(ArkanManagedProductGuard::class)->assertPriceEditable($productId);
+        app(ArkanManagedProductGuard::class)->assertQuantityEditable($productId);
 
         $settings->save([...$config, 'enabled' => false]);
         app(ArkanManagedProductGuard::class)->assertPriceEditable($productId);

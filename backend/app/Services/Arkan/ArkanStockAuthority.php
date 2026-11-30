@@ -22,7 +22,8 @@ final class ArkanStockAuthority
         float $currentReserved,
     ): ?float {
         $state = $this->settings->snapshot();
-        if (! $state['enabled'] || ! $state['products_enabled'] || ! $state['stock_authority_enabled']) {
+        if (! config('arkan.allow_runtime_authority', false)
+            || ! $state['enabled'] || ! $state['products_enabled'] || ! $state['stock_authority_enabled']) {
             return null;
         }
 
