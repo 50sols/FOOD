@@ -163,6 +163,7 @@ final class CatalogManagementController extends Controller
             'products.unit_id',
             'products.catalog_id',
             DB::raw("(SELECT conversion_factor FROM product_selling_units WHERE product_selling_units.product_id = products.id AND product_selling_units.code = 'CARTON' LIMIT 1) as carton_quantity"),
+            DB::raw('(SELECT break_pack_policy FROM product_commercial_policies WHERE product_commercial_policies.product_id = products.id LIMIT 1) as carton_break_pack_policy'),
             'catalogs.store_id as catalog_store_id',
             'catalogs.channel as catalog_channel',
             'catalog_store.name as catalog_store_name',
@@ -791,6 +792,7 @@ final class CatalogManagementController extends Controller
         $data = $request->validate([
             'bag_price' => ['required', 'numeric', 'min:0', 'max:999999999'],
             'bags_per_carton' => ['required', 'integer', 'between:2,10000'],
+            'break_pack_policy' => ['nullable', Rule::in(['mixed', 'full-pack-only'])],
         ]);
 
         $before = [
@@ -798,6 +800,8 @@ final class CatalogManagementController extends Controller
                 ->where('product_id', $product)->value('price'),
             'carton' => DB::table('product_selling_units')->where('product_id', $product)
                 ->where('code', 'CARTON')->first(),
+            'break_pack_policy' => DB::table('product_commercial_policies')
+                ->where('product_id', $product)->value('break_pack_policy'),
         ];
 
         DB::transaction(function () use ($product, $storeId, $data): void {
@@ -871,12 +875,12 @@ final class CatalogManagementController extends Controller
                 ->where('product_id', $product)->first(['id']);
             if ($policy === null) {
                 DB::table('product_commercial_policies')->insert([
-                    'product_id' => $product, 'break_pack_policy' => 'mixed',
+                    'product_id' => $product, 'break_pack_policy' => $data['break_pack_policy'] ?? 'mixed',
                     'created_at' => now(), 'updated_at' => now(),
                 ]);
             } else {
                 DB::table('product_commercial_policies')->where('id', $policy->id)->update([
-                    'break_pack_policy' => 'mixed', 'updated_at' => now(),
+                    'break_pack_policy' => $data['break_pack_policy'] ?? 'mixed', 'updated_at' => now(),
                 ]);
             }
         });
@@ -887,7 +891,8 @@ final class CatalogManagementController extends Controller
             Product::query()->find($product),
             $before,
             ['store_id' => $storeId, 'bag_price' => (float) $data['bag_price'],
-                'bags_per_carton' => (int) $data['bags_per_carton']],
+                'bags_per_carton' => (int) $data['bags_per_carton'],
+                'break_pack_policy' => $data['break_pack_policy'] ?? 'mixed'],
             $request,
         );
 
