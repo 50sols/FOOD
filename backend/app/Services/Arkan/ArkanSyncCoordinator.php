@@ -143,7 +143,7 @@ final class ArkanSyncCoordinator
                 }
 
                 $next = $page['next_cursor'];
-                if (! is_int($next) || $next <= $afterId) {
+                if ($next <= $afterId) {
                     throw new RuntimeException('Arkan source cursor did not advance.');
                 }
                 $afterId = $next;

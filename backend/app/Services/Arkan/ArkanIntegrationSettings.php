@@ -5,6 +5,7 @@ namespace App\Services\Arkan;
 use App\Models\Setting;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use RuntimeException;
 
 final class ArkanIntegrationSettings
@@ -128,7 +129,9 @@ final class ArkanIntegrationSettings
             $state['stock_authority_enabled'] = (bool) ($input['stock_authority_enabled'] ?? false);
             if (($state['price_authority_enabled'] || $state['stock_authority_enabled'])
                 && ! config('arkan.allow_runtime_authority', false)) {
-                throw new RuntimeException('Arkan runtime price/stock authority requires verified release approval.');
+                throw ValidationException::withMessages([
+                    'price_authority_enabled' => [__('arkan_integration.authority_warning')],
+                ]);
             }
             $state['revision']++;
 
