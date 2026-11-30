@@ -64,6 +64,33 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Block archived V2 branches and ancestry from main
+        if: ${{ github.base_ref == 'main' }}
+        shell: bash
+        env:
+          PR_HEAD_REF: ${{ github.head_ref }}
+          ARCHIVED_V2_SHA: 09c698c54b7130a9d96c1e38cd4c487df7ff227c
+        run: |
+          set -euo pipefail
+          # Owner order #2503 (2026-11-30): V2 is archived, never promoted.
+          normalized_head="${PR_HEAD_REF,,}"
+          case "$normalized_head" in
+            foodex_v2|v2/*|*v2-*)
+              echo "::error::Archived FOODEX V2 source branches are forbidden as main PR heads"
+              exit 1
+              ;;
+          esac
+          # Check git ancestry as well as branch names: a renamed V2 merge must
+          # not silently pass only because its branch has a neutral label.
+          if ! git cat-file -e "${ARCHIVED_V2_SHA}^{commit}" 2>/dev/null; then
+            echo "::error::Cannot verify owner-archived V2 SHA; fail closed"
+            exit 1
+          fi
+          if git merge-base --is-ancestor "$ARCHIVED_V2_SHA" HEAD; then
+            echo "::error::PR HEAD contains archived Foodex_V2 history"
+            exit 1
+          fi
+
       - name: Validate repository foundation
         run: ./scripts/validate-repo.sh
 
