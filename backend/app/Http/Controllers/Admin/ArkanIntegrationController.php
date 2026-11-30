@@ -48,6 +48,19 @@ final class ArkanIntegrationController extends Controller
             'units' => DB::table('units')->orderBy('name')->get(['id', 'name']),
             'latestRuns' => DB::table('arkan_sync_runs')->orderByDesc('created_at')
                 ->limit(12)->get(),
+            'representativeRows' => DB::table('arkan_sales_representatives')
+                ->orderBy('name')->limit(20)->get(['name', 'code', 'is_active_at_import']),
+            'assignmentRows' => DB::table('arkan_rep_assignment_events as history')
+                ->join('b2b_customers', 'b2b_customers.id', '=', 'history.b2b_customer_id')
+                ->leftJoin('arkan_sales_representatives as representatives',
+                    'representatives.id', '=', 'history.representative_id')
+                ->orderByDesc('history.id')->limit(20)->get([
+                    'b2b_customers.name as customer_name',
+                    'representatives.name as representative_name',
+                    'history.sequence',
+                    'history.observed_at',
+                ]),
+
 
         ]);
     }

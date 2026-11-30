@@ -172,6 +172,38 @@ body{margin:0;background:var(--foodex-background);color:var(--foodex-ink)}
 </div>
 @endif
 </section>
+<section class="arkan-card" aria-labelledby="arkan-reps-title">
+<h2 id="arkan-reps-title">{{ __('arkan_integration.rep_people') }}</h2>
+@if($representativeRows->isEmpty())
+<p>{{ __('arkan_integration.rep_empty') }}</p>
+@else
+<div class="arkan-summary">
+@foreach($representativeRows as $representative)
+<div><strong>{{ $representative->name }}</strong><p>{{ $representative->code ?? '—' }}</p></div>
+@endforeach
+</div>
+@endif
+</section>
+<section class="arkan-card" aria-labelledby="arkan-assignments-title">
+<h2 id="arkan-assignments-title">{{ __('arkan_integration.rep_recent') }}</h2>
+@if($assignmentRows->isEmpty())
+<p>{{ __('arkan_integration.rep_empty') }}</p>
+@else
+<div class="arkan-table-wrap">
+<table class="arkan-table" data-pagination-exempt="bounded-last-20-arkan-assignment-events">
+<thead><tr><th>{{ __('arkan_integration.customer_name') }}</th><th>{{ __('arkan_integration.rep_name') }}</th><th>{{ __('arkan_integration.observed_at') }}</th></tr></thead>
+<tbody>
+@foreach($assignmentRows as $entry)
+<tr>
+<td>{{ $entry->customer_name }}</td>
+<td>{{ $entry->representative_name ?? __('arkan_integration.unassigned') }}</td>
+<td>{{ $entry->observed_at }}</td>
+</tr>
+@endforeach
+</tbody></table>
+</div>
+@endif
+</section>
 <section class="arkan-card" aria-label="{{ __('arkan_integration.future') }}">
 <h2>{{ __('arkan_integration.future') }}</h2>
 <div class="arkan-summary">
