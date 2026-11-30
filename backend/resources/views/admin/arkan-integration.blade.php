@@ -97,7 +97,7 @@ body{margin:0;background:var(--foodex-background);color:var(--foodex-ink)}
 </div>
 @endif
 @if(session()->has('arkan_schema'))
-<div class="arkan-table-wrap"><table class="arkan-table">
+<div class="arkan-table-wrap"><table class="arkan-table" data-pagination-exempt="bounded-static-8-whitelisted-arkan-tables">
 <thead><tr><th>{{ __('arkan_integration.table') }}</th><th>{{ __('arkan_integration.columns') }}</th></tr></thead>
 <tbody>
 @foreach(session('arkan_schema') as $table)
