@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Role;
 use App\Models\Setting;
 use App\Models\User;
+use App\Services\Arkan\ArkanConnectorSource;
 use App\Services\Arkan\ArkanIntegrationSettings;
 use Database\Seeders\CoreReferenceSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -167,7 +168,7 @@ class ArkanIntegrationP0Test extends TestCase
 
     public function test_connector_rejects_decimal_and_scientific_source_ids(): void
     {
-        $source = app(\App\Services\Arkan\ArkanConnectorSource::class);
+        $source = app(ArkanConnectorSource::class);
         $connection = ['endpoint' => 'https://arkan.example.test/api', 'token' => 'fake-read-token'];
 
         foreach (['9.5', '1e4', '9999999999999999999999999'] as $badId) {
