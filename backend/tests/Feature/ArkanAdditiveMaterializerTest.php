@@ -153,6 +153,7 @@ class ArkanAdditiveMaterializerTest extends TestCase
                 'retail_reference_price' => null,
             ],
         ];
+        config()->set('arkan.allow_runtime_authority', true);
         $settings = app(ArkanIntegrationSettings::class);
         $config = [
             'environment' => 'local',

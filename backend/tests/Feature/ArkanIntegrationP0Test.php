@@ -94,6 +94,7 @@ class ArkanIntegrationP0Test extends TestCase
 
     public function test_connector_probe_and_whitelisted_schema_are_read_only(): void
     {
+        config()->set('arkan.allow_real_source_trials', true);
         Http::fake([
             'https://arkan.example.test/api/v1/health' => Http::response(['ok' => true, 'database' => 'Foodex']),
             'https://arkan.example.test/api/v1/schema' => Http::response([
@@ -131,8 +132,22 @@ class ArkanIntegrationP0Test extends TestCase
         $this->assertDatabaseMissing('settings', ['key' => 'arkan_import_started']);
     }
 
+    public function test_no_real_connection_probe_or_schema_discovery_before_p3_authorization(): void
+    {
+        config()->set('arkan.allow_real_source_trials', false);
+        Http::fake();
+
+        $admin = $this->admin('SUPER_ADMIN');
+        $this->actingAs($admin)->post('/admin/settings/arkan/test', ['environment' => 'local'])
+            ->assertSessionHas('arkan_error');
+        $this->actingAs($admin)->post('/admin/settings/arkan/schema', ['environment' => 'local'])
+            ->assertSessionHas('arkan_error');
+        Http::assertNothingSent();
+    }
+
     public function test_invalid_connector_scheme_fails_without_exposing_credential(): void
     {
+        config()->set('arkan.allow_real_source_trials', true);
         $admin = $this->admin('SUPER_ADMIN');
         $this->actingAs($admin)->put('/admin/settings/arkan', $this->connectionInput([
             'mode' => 'connector_api',

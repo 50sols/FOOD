@@ -109,6 +109,11 @@ final class ArkanIntegrationController extends Controller
         $this->authorizeSuperAdmin($request);
         $input = $request->validate(['environment' => ['required', 'in:local,production']]);
 
+        if (! config('arkan.allow_real_source_trials', false)) {
+            return redirect()->route('admin.arkan-integration.index')
+                ->with('arkan_error', __('arkan_integration.sync_unavailable'));
+        }
+
         try {
             $connection = $this->settings->connection($input['environment']);
             $probe = $this->sources->for($connection)->probe($connection);
@@ -130,6 +135,11 @@ final class ArkanIntegrationController extends Controller
     {
         $this->authorizeSuperAdmin($request);
         $input = $request->validate(['environment' => ['required', 'in:local,production']]);
+
+        if (! config('arkan.allow_real_source_trials', false)) {
+            return redirect()->route('admin.arkan-integration.index')
+                ->with('arkan_error', __('arkan_integration.sync_unavailable'));
+        }
 
         try {
             $connection = $this->settings->connection($input['environment']);
