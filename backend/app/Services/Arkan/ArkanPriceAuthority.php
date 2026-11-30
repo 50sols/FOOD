@@ -4,6 +4,7 @@ namespace App\Services\Arkan;
 
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 final class ArkanPriceAuthority
 {
@@ -43,20 +44,6 @@ final class ArkanPriceAuthority
             return $resolved;
         }
 
-        $tier = 5;
-        if ($priceTierId !== null && Schema::hasTable('legacy_import_mappings')) {
-            $sourceTier = DB::table('legacy_import_mappings')
-                ->where('source_system', 'foodex_sqlserver')
-                ->where('source_table', 'wh_PriceTypes')
-                ->where('target_table', 'b2b_price_tiers')
-                ->where('target_id', $priceTierId)->value('source_key');
-
-            if ($sourceTier !== null && ctype_digit((string) $sourceTier)
-                && (int) $sourceTier >= 1 && (int) $sourceTier <= 5) {
-                $tier = (int) $sourceTier;
-            }
-        }
-
         $ids = array_values(array_unique(array_column($targets, 'product_id')));
         $linked = DB::table('arkan_import_links')
             ->where('source_system', 'foodex_sqlserver')
@@ -65,6 +52,24 @@ final class ArkanPriceAuthority
             ->whereIn('target_id', $ids)->pluck('target_id')->map(static fn ($id): int => (int) $id)->all();
         if ($linked === []) {
             return $resolved;
+        }
+
+        $tier = 5;
+        if ($priceTierId !== null) {
+            $sourceTier = Schema::hasTable('legacy_import_mappings')
+                ? DB::table('legacy_import_mappings')
+                    ->where('source_system', 'foodex_sqlserver')
+                    ->where('source_table', 'wh_PriceTypes')
+                    ->where('target_table', 'b2b_price_tiers')
+                    ->where('target_id', $priceTierId)->value('source_key')
+                : null;
+            if ($sourceTier === null || ! ctype_digit((string) $sourceTier)
+                || (int) $sourceTier < 1 || (int) $sourceTier > 5) {
+                // Never silently bill an assigned B2B tier using Arkan tier 5.
+                // Unlinked/native products have already returned unchanged above.
+                throw new HttpException(409, 'Arkan price tier mapping is not approved for this B2B account.');
+            }
+            $tier = (int) $sourceTier;
         }
 
         $observations = DB::table('arkan_price_observations')

@@ -16,6 +16,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\TestCase;
 
 class ArkanAdditiveMaterializerTest extends TestCase
@@ -202,6 +203,14 @@ class ArkanAdditiveMaterializerTest extends TestCase
         $targets = [['store_id' => (int) $storeId, 'product_id' => $productId]];
         $applied = app(ArkanPriceAuthority::class)->apply($original, $targets, null);
         $this->assertSame(14.25, $applied[$storeId.':'.$productId]['price']);
+        // An explicitly assigned B2B price tier must never silently use tier 5.
+        $unmappedTierRejected = false;
+        try {
+            app(ArkanPriceAuthority::class)->apply($original, $targets, 999999);
+        } catch (HttpException $exception) {
+            $unmappedTierRejected = $exception->getStatusCode() === 409;
+        }
+        $this->assertTrue($unmappedTierRejected);
 
         $previousLocale = app()->getLocale();
         app()->setLocale('ar');
