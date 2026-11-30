@@ -175,7 +175,6 @@ Future<void> _openCardActions(WidgetTester tester, int assignmentId) async {
 }
 
 void main() {
-
   testWidgets('mixed carton and loose bags remain separate on the driver sheet',
       (tester) async {
     final repo = _FakeActiveRepo(
