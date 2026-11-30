@@ -91,6 +91,10 @@ jobs:
             exit 1
           fi
 
+      - name: Verify archived V2 worker exclusion regression
+        shell: bash
+        run: node --test .github/scripts/worker-watchdog.test.js
+
       - name: Validate repository foundation
         run: ./scripts/validate-repo.sh
 
