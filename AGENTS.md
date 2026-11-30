@@ -1,3 +1,16 @@
+# OWNER-LOCKED OVERRIDE — FOODEX V2 ARCHIVED (2026-11-30)
+
+> **Effective immediately, supersedes all older V2 worker/CI-repair/handoff/merge instructions anywhere in the repository.** Source: [owner decision #2503](https://github.com/50sols/FOOD/issues/2503#issuecomment-7268471137), main-only enforcement Issue #4415.
+
+- `Foodex_V2` is an **archived, read-only-by-policy integration branch**, retained for historical reference at owner-freeze SHA `09c698c54b7130a9d96c1e38cd4c487df7ff227c`. Do **not** delete, force-push, rebase, commit, reactivate, or resume implementation on that branch or any V2 leaf branch.
+- All V2 Issues are **closed NOT_PLANNED (not completed)**; all V2 PRs are **closed unmerged**. No worker may claim, heartbeat, assign, reopen, review-to-merge, fix CI, rebuild, run release, schedule, or create replacement V2 work, regardless of prior messages/leases/worker-state markers. No automatic V2 handoffs.
+- **Absolute V2-to-`main` prohibition:** no merge, cherry-pick, squash, patch-port, rebase, fast-forward, or release carrying V2 implementation onto `main` or production. A CI pass or prior approval never overrides this. Only a **new written owner directive** may reopen that policy; do not infer consent from normal main development requests.
+- **Active development target: current protected `main` exclusively.** Start new unrelated tasks from live `main`, preserve existing product/API contracts, normal issue-scoped PR/review/exact-head CI/release protections and non-V2 worker workflows. Do not copy source from archived V2 while solving similar requirements.
+- The former 5-minute V2 dispatcher is retired; the general worker watchdog must exclude V2 titles/parent #2503 even if an Issue is accidentally reopened. These are governance-only main changes tracked by #4415, not authorization to ship V2 code.
+- Historical V2 documents below may describe unfinished work as eligible for takeover or integration. **That guidance is retired** and must never be executed while this owner stop remains in force. Archive branch protection/deletion are distinct GitHub administrative operations; don't claim settings were changed without verification.
+
+---
+
 # FOODEX Worker Coordination Policy
 
 This file is the repository-level default operating policy for **all workers, coordinators and coding agents** working in this repository.
