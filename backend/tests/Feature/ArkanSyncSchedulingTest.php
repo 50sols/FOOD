@@ -8,6 +8,7 @@ use App\Services\Arkan\ArkanIntegrationSettings;
 use App\Services\Arkan\ArkanScheduledSyncJob;
 use App\Services\Arkan\ArkanSyncScheduleService;
 use App\Services\WholesalePrincipal;
+use Carbon\CarbonImmutable;
 use Database\Seeders\CoreReferenceSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -137,6 +138,25 @@ class ArkanSyncSchedulingTest extends TestCase
             ->assertSee('1')
             ->assertDontSee('Products, prices & stock');
         $this->assertDatabaseCount('arkan_sync_runs', 2);
+    }
+
+    public function test_first_run_can_be_scheduled_for_an_exact_future_kuwait_time(): void
+    {
+        $admin = $this->admin('SUPER_ADMIN');
+        $start = CarbonImmutable::now('Asia/Kuwait')->addDay()->setTime(9, 15);
+        $storeId = app(WholesalePrincipal::class)->storeId();
+        $this->actingAs($admin)->put(route('admin.arkan-integration.schedules.update'), [
+            ...$this->scheduleInput(), 'store_id' => $storeId, 'enabled' => 1,
+            'interval_minutes' => 1440,
+            'first_run_at' => $start->format('Y-m-d\TH:i'),
+        ])->assertRedirect();
+        $row = DB::table('arkan_sync_schedules')->where('domain', 'customers')->first();
+        $this->assertSame($start->utc()->format('Y-m-d H:i'),
+            CarbonImmutable::parse($row->next_due_at, 'UTC')->format('Y-m-d H:i'));
+        $this->assertSame($start->addDay()->utc()->format('Y-m-d H:i'),
+            ArkanSyncScheduleService::nextDueAt(
+                $row->first_run_at, 1440, $start->addMinutes(2)->utc(),
+            )->format('Y-m-d H:i'));
     }
 
     public function test_enabling_sources_without_redis_queue_cannot_dispatch_on_web_heartbeat(): void

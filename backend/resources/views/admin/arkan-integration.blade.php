@@ -262,6 +262,9 @@ body{margin:0;background:var(--foodex-background);color:var(--foodex-ink)}
 <option value="{{ $minutes }}" @selected((int)old('interval_minutes', $selectedSchedule->interval_minutes ?? 60) === $minutes)>{{ __('arkan_integration.interval_options.'.$minutes) }}</option>
 @endforeach
 </select></label>
+<label>{{ __('arkan_integration.schedule_first_run') }}
+<input type="datetime-local" name="first_run_at" value="{{ old('first_run_at', $selectedSchedule && $selectedSchedule->first_run_at && \Carbon\CarbonImmutable::parse($selectedSchedule->first_run_at,'UTC')->isFuture() ? \Carbon\CarbonImmutable::parse($selectedSchedule->first_run_at,'UTC')->timezone('Asia/Kuwait')->format('Y-m-d\TH:i') : '') }}">
+</label>
 <label>{{ __('arkan_integration.schedule_mode') }}
 <select name="mode" required>
 @foreach(['preview','apply'] as $mode)
@@ -319,7 +322,7 @@ body{margin:0;background:var(--foodex-background);color:var(--foodex-ink)}
 <td>{{ __('arkan_integration.run_modes.'.$schedule->mode) }}</td>
 <td>{{ $schedule->enabled ? __('arkan_integration.schedule_active') : __('arkan_integration.schedule_paused') }}
 · {{ __('arkan_integration.schedule_status.'.$schedule->last_status) }}</td>
-<td>{{ $schedule->next_due_at ?? __('arkan_integration.schedule_not_due') }}</td>
+<td>{{ $schedule->next_due_at ? \Carbon\CarbonImmutable::parse($schedule->next_due_at,'UTC')->timezone('Asia/Kuwait')->format('Y-m-d H:i') : __('arkan_integration.schedule_not_due') }}</td>
 <td><a href="{{ route('admin.arkan-integration.index', ['tab'=>'schedules','edit'=>$schedule->id,'schedule_page'=>$schedules->currentPage()]) }}">{{ __('arkan_integration.schedule_edit') }}</a></td>
 </tr>
 @endforeach
@@ -338,6 +341,7 @@ body{margin:0;background:var(--foodex-background);color:var(--foodex-ink)}
 <section class="arkan-card" aria-labelledby="arkan-reports-heading">
 <h2 id="arkan-reports-heading">{{ __('arkan_integration.report_title') }}</h2>
 <p>{{ __('arkan_integration.report_description') }}</p>
+<p class="arkan-mini">{{ __('arkan_integration.schedule_timezone') }}</p>
 <form method="get" action="{{ route('admin.arkan-integration.index') }}" class="arkan-report-controls">
 <input type="hidden" name="tab" value="reports">
 <label>{{ __('arkan_integration.environment') }}
@@ -345,6 +349,12 @@ body{margin:0;background:var(--foodex-background);color:var(--foodex-ink)}
 <option value="">{{ __('arkan_integration.report_all') }}</option>
 @foreach(['local','production'] as $env)
 <option value="{{ $env }}" @selected(request('report_environment')===$env)>{{ __('arkan_integration.'.$env) }}</option>
+@endforeach</select></label>
+<label>{{ __('arkan_integration.select_store') }}
+<select name="report_store">
+<option value="">{{ __('arkan_integration.report_all') }}</option>
+@foreach($b2bStores as $store)
+<option value="{{ $store->id }}" @selected((int)request('report_store', 0)===(int)$store->id)>{{ $store->name }}</option>
 @endforeach</select></label>
 <label>{{ __('arkan_integration.select_domain') }}
 <select name="report_domain">
@@ -389,7 +399,7 @@ body{margin:0;background:var(--foodex-background);color:var(--foodex-ink)}
 @foreach($reportRuns as $run)
 @php($totals = json_decode((string)($run->summary ?? '{}'), true) ?: [])
 <tr>
-<td>{{ $run->created_at }}</td>
+<td>{{ \Carbon\CarbonImmutable::parse($run->created_at,'UTC')->timezone('Asia/Kuwait')->format('Y-m-d H:i') }}</td>
 <td>{{ __('arkan_integration.domain_names.'.$run->domain) }}</td>
 <td>{{ __('arkan_integration.'.$run->environment) }}</td>
 <td>{{ $run->store_name ?? __('arkan_integration.report_legacy_store') }}</td>
@@ -398,7 +408,7 @@ body{margin:0;background:var(--foodex-background);color:var(--foodex-ink)}
 <td>{{ (int)($totals['read'] ?? 0) }}</td>
 <td>{{ (int)($totals['created'] ?? 0) }}</td>
 <td>{{ (int)($totals['conflicts'] ?? 0) }}</td>
-<td>{{ $run->updated_at }}</td>
+<td>{{ \Carbon\CarbonImmutable::parse($run->updated_at,'UTC')->timezone('Asia/Kuwait')->format('Y-m-d H:i') }}</td>
 </tr>
 @endforeach
 </tbody></table>

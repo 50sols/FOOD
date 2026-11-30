@@ -1,6 +1,9 @@
 <?php
 
 return [
+    'schedule_first_run' => 'First run (Kuwait time, optional)',
+    'schedule_start_past' => 'Choose a future start time or leave it blank for the next permitted run.',
+    'schedule_timezone' => 'All displayed times use Kuwait time.',
     'schedule_apply_requires_approval' => 'Automatic imports are not yet approved. Apply needs separate production authorization even when preview is enabled.',
     'workspace_tabs' => 'Arkan integration tabs',
     'tab_connection' => 'Connection and manual sync',
