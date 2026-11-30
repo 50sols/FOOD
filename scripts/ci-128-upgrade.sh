@@ -32,6 +32,7 @@ cat > .env <<'ENV'
 APP_NAME=FOODEX
 APP_ENV=testing
 APP_DEBUG=false
+APP_KEY=
 APP_URL=http://localhost
 LOG_CHANNEL=stderr
 DB_CONNECTION=mysql

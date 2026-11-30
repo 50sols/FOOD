@@ -209,9 +209,27 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('driver-active-assignment-562')));
     await tester.pumpAndSettle();
+    // ListView builds item cards lazily. Scroll the opened detail sheet
+    // rather than asserting that off-screen children are already mounted.
+    final detail = find.byKey(const Key('driver-active-detail-562'));
+    expect(detail, findsOneWidget);
+    final detailScroll = find.descendant(
+      of: detail,
+      matching: find.byType(Scrollable),
+    );
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('driver-detail-item-562-0')),
+      250,
+      scrollable: detailScroll,
+    );
     expect(find.byKey(const Key('driver-detail-item-562-0')), findsOneWidget);
-    expect(find.byKey(const Key('driver-detail-item-562-1')), findsOneWidget);
     expect(find.textContaining('Base-unit quantity'), findsWidgets);
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('driver-detail-item-562-1')),
+      250,
+      scrollable: detailScroll,
+    );
+    expect(find.byKey(const Key('driver-detail-item-562-1')), findsOneWidget);
   });
 
   testWidgets('active deliveries refresh when Driver app resumes', (

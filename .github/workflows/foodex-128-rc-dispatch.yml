@@ -1,5 +1,5 @@
 name: FOODEX 1.0.128 isolated Release Candidate dispatch
-# Revalidate the exact branch revision after pinning Playwright runner to 24.04.
+# Revalidate the exact branch revision after resolving MySQL FK index ordering, Flutter lazy-list test and transient Maven 429.
 on:
   push:
     branches:
