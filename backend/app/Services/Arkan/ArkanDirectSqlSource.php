@@ -76,14 +76,16 @@ final class ArkanDirectSqlSource implements ArkanReadSource
         }
 
         $pdo = $this->connect($connection);
-        $schema = $this->schema($connection);
-        $columns = [];
-        foreach ($schema as $definition) {
-            if ($definition['name'] === $table) {
-                $columns = array_column($definition['columns'], 'name');
-                break;
-            }
-        }
+        // The schema preview is limited to 80 columns for display. Do not use it
+        // to select import columns: wide Arkan tables may have price/package fields
+        // after that limit. Query metadata on the same read-only connection instead.
+        $metadata = $pdo->prepare(
+            'SELECT c.name FROM sys.columns c
+             JOIN sys.tables t ON c.object_id = t.object_id
+             WHERE t.name = ? ORDER BY c.column_id',
+        );
+        $metadata->execute([$table]);
+        $columns = $metadata->fetchAll(PDO::FETCH_COLUMN);
 
         $selected = array_values(array_intersect($allowed, $columns));
         if (! in_array('ID', $selected, true)) {
