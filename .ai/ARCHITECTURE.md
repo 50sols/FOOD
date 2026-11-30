@@ -92,9 +92,11 @@ newest mapping or silently matching names/phone/SKU. Quarantine ambiguous
 imports and reject Arkan-derived B2B pricing/stock when provenance is unclear.
 
 Arkan source price/stock observations are additive and never overwrite native
-prices, stock movements or source SQL Server records. Authority ON rejects
-missing/stale/unverified source observations and unmatched price tiers or
-warehouses instead of falling back to apparently valid native quantities.
+prices, stock movements or source SQL Server records. With authority ON, B2B stock rejects missing, stale or unverified
+warehouse observations; price authority rejects missing or mismatched
+source/tier observations. **Price freshness policy remains a separate approval
+gate**; never imply that it is already enforced. Unmatched price tiers and
+warehouses fail closed rather than falling back to native quantities.
 Carton/bag editing and bulk imports share these same protection boundaries.
 Source attempts use an explicit lease budget shorter than their lock TTL,
 record page-boundary checkpoints and fail visibly; these checkpoints are **not**
