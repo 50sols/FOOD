@@ -72,6 +72,27 @@ class ArkanAdditiveMaterializerTest extends TestCase
         $this->assertSame(1, DB::table('customers')->count());
     }
 
+    public function test_missing_assignment_column_cannot_erase_the_last_known_representative(): void
+    {
+        $engine = app(ArkanAdditiveMaterializer::class);
+        $engine->apply('customers', [['ID' => 909, 'Name_Ar' => 'Synthetic Assigned Buyer']], 1);
+        $engine->apply('representatives', [['ID' => 25, 'Name_Ar' => 'Synthetic Agent']], 1);
+        $engine->apply('assignments', [['ID' => 909, 'SalesRepId' => 25]], 1);
+
+        $result = $engine->apply('assignments', [['ID' => 909, 'Name_Ar' => 'Missing column']], 1);
+
+        $this->assertSame(1, $result['conflicts']);
+        $this->assertSame(1, DB::table('arkan_rep_assignment_events')->count());
+        $this->assertSame(25, (int) DB::table('arkan_sales_representatives')
+            ->where('id', DB::table('arkan_rep_assignment_events')->value('representative_id'))
+            ->value('source_key'));
+        $this->assertDatabaseHas('arkan_import_conflicts', [
+            'source_table' => 'wh_Customers',
+            'source_key' => '909',
+            'reason' => 'missing_assignment_column',
+        ]);
+    }
+
     public function test_customer_phone_collision_is_quarantined_without_merge_or_overwrite(): void
     {
         DB::table('customers')->insert([
