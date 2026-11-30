@@ -136,7 +136,7 @@ class ArkanSyncSchedulingTest extends TestCase
             ->assertSee('23')
             ->assertSee('3')
             ->assertSee('1')
-            ->assertDontSee('Products, prices & stock');
+            ->assertSee('Records added');
         $this->assertDatabaseCount('arkan_sync_runs', 2);
     }
 

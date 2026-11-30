@@ -3,7 +3,6 @@
 namespace App\Services\Arkan;
 
 use App\Models\User;
-
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
