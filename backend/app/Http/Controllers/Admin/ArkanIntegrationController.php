@@ -70,7 +70,7 @@ final class ArkanIntegrationController extends Controller
             'products_enabled' => ['sometimes', 'boolean'],
             'representatives_enabled' => ['sometimes', 'boolean'],
             'assignments_enabled' => ['sometimes', 'boolean'],
-            'stock_allocation_percent' => ['required', 'integer', 'between:0,100'],
+            'stock_allocation_percent' => ['sometimes', 'integer', 'between:0,100'],
         ]);
 
         $before = $this->settings->snapshot();

@@ -1,0 +1,148 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Services\Arkan\ArkanAdditiveMaterializer;
+use App\Services\Arkan\ArkanSyncCoordinator;
+use Database\Seeders\CoreReferenceSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use RuntimeException;
+use Tests\TestCase;
+
+class ArkanAdditiveMaterializerTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->seed(CoreReferenceSeeder::class);
+    }
+
+    public function test_additive_customer_import_preserves_existing_data_and_maps_address_once(): void
+    {
+        $importer = app(ArkanAdditiveMaterializer::class);
+        $source = [
+            'ID' => 19273,
+            'Name_Ar' => 'Test wholesale buyer',
+            'Mobile' => '0990019273',
+            'Address' => 'Synthetic Test Road',
+        ];
+
+        $first = $importer->apply('customers', [$source], 1);
+        $this->assertSame(1, $first['created']);
+        $this->assertSame(1, DB::table('customers')->where('name', 'Test wholesale buyer')->count());
+        $this->assertSame(1, DB::table('b2b_accounts')->count());
+        $this->assertSame(1, DB::table('addresses')->count());
+
+        DB::table('customers')->where('name', 'Test wholesale buyer')->update(['name' => 'Manually edited']);
+        $repeat = $importer->apply('customers', [array_merge($source, ['Name_Ar' => 'Changed in source'])], 1);
+
+        $this->assertSame(0, $repeat['created']);
+        $this->assertSame(1, $repeat['linked']);
+        $this->assertSame(1, DB::table('customers')->count());
+        $this->assertSame(1, DB::table('addresses')->count());
+        $this->assertSame('Manually edited', DB::table('customers')->value('name'));
+    }
+
+    public function test_rep_import_and_customer_assignment_events_are_append_only(): void
+    {
+        $engine = app(ArkanAdditiveMaterializer::class);
+        $engine->apply('customers', [['ID' => 908, 'Name_Ar' => 'Synthetic B2B']], 1);
+        $engine->apply('representatives', [
+            ['ID' => 12, 'Name_Ar' => 'Representative One'],
+            ['ID' => 13, 'Name_Ar' => 'Representative Two'],
+        ], 1);
+
+        $a = $engine->apply('assignments', [['ID' => 908, 'SalesRepId' => 12]], 1);
+        $this->assertSame(1, $a['created']);
+        $engine->apply('assignments', [['ID' => 908, 'SalesRepId' => 12]], 1);
+        $this->assertSame(1, DB::table('arkan_rep_assignment_events')->count());
+
+        $b = $engine->apply('assignments', [['ID' => 908, 'SalesRepId' => 13]], 1);
+        $this->assertSame(1, $b['created']);
+        $this->assertSame([1, 2], DB::table('arkan_rep_assignment_events')
+            ->orderBy('sequence')->pluck('sequence')->map(static fn ($x): int => (int) $x)->all());
+        $this->assertSame(2, DB::table('arkan_sales_representatives')->count());
+        $this->assertSame(1, DB::table('customers')->count());
+    }
+
+    public function test_customer_phone_collision_is_quarantined_without_merge_or_overwrite(): void
+    {
+        DB::table('customers')->insert([
+            'name' => 'FOODEX Native',
+            'type' => 'b2b',
+            'phone' => '099123456',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $engine = app(ArkanAdditiveMaterializer::class);
+        $first = $engine->apply('customers', [[
+            'ID' => 55,
+            'Name_Ar' => 'Arkan duplicate',
+            'Mobile' => '099123456',
+        ]], 1);
+        $second = $engine->apply('customers', [[
+            'ID' => 55,
+            'Name_Ar' => 'Arkan duplicate',
+            'Mobile' => '099123456',
+        ]], 1);
+        $this->assertSame(1, $first['conflicts']);
+        $this->assertSame(1, $second['conflicts']);
+        $this->assertSame(1, DB::table('customers')->count());
+        $this->assertSame('FOODEX Native', DB::table('customers')->value('name'));
+        $this->assertSame(1, DB::table('arkan_import_conflicts')->count());
+    }
+
+    public function test_product_import_appends_price_observations_but_preserves_native_price(): void
+    {
+        $typeId = DB::table('store_types')->where('code', 'B2B')->value('id');
+        $storeId = DB::table('stores')->insertGetId([
+            'store_type_id' => $typeId,
+            'code' => 'ARKAN-TEST-STORE',
+            'name' => 'Synthetic B2B',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $catalogId = DB::table('catalogs')->insertGetId([
+            'store_id' => $storeId,
+            'channel' => 'b2b',
+            'code' => 'ARKAN-TEST',
+            'name' => 'Arkan synthetic catalog',
+            'is_active' => true,
+            'is_migration_quarantine' => false,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $unitId = DB::table('units')->insertGetId([
+            'code' => 'ARKAN-UNIT',
+            'name' => 'Synthetic Unit',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $importer = app(ArkanAdditiveMaterializer::class);
+        $row = ['ID' => 54, 'Name_Ar' => 'Synthetic product', 'Pkg1Price5' => 12.500];
+        $this->assertSame(1, $importer->apply('products', [$row], $storeId, $catalogId, $unitId)['created']);
+        $this->assertSame(1, DB::table('arkan_price_observations')->count());
+        $this->assertSame(12.5, (float) DB::table('store_products')->value('price'));
+
+        DB::table('store_products')->update(['price' => 99.0]);
+        $importer->apply('products', [$row], $storeId, $catalogId, $unitId);
+        $this->assertSame(1, DB::table('arkan_price_observations')->count());
+
+        $importer->apply('products', [[...$row, 'Pkg1Price5' => 14.25]], $storeId, $catalogId, $unitId);
+        $this->assertSame(2, DB::table('arkan_price_observations')->count());
+        $this->assertSame(99.0, (float) DB::table('store_products')->value('price'));
+    }
+
+    public function test_real_arkan_source_execution_remains_locked_before_owner_acceptance(): void
+    {
+        config()->set('arkan.allow_real_source_trials', false);
+
+        $this->expectException(RuntimeException::class);
+        app(ArkanSyncCoordinator::class)->run('customers', 'local', 'preview', 1);
+    }
+}

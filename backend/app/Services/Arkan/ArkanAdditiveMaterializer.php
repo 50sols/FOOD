@@ -227,6 +227,13 @@ final class ArkanAdditiveMaterializer
             $this->link('wh_Items', $sourceKey, 'products', $id);
             $created = true;
         } else {
+            $owningCatalog = DB::table('products')->where('id', $id)->value('catalog_id');
+            if ($owningCatalog !== null && ! DB::table('catalogs')
+                ->where('id', $owningCatalog)->where('store_id', $storeId)->exists()) {
+                $this->conflict('wh_Items', $sourceKey, 'cross_store_product_link');
+
+                return 'conflicts';
+            }
             $this->link('wh_Items', $sourceKey, 'products', $id);
             $created = false;
         }
@@ -237,7 +244,11 @@ final class ArkanAdditiveMaterializer
             DB::table('store_products')->insert([
                 'store_id' => $storeId,
                 'product_id' => $id,
-                'price' => null,
+                // Only the very first missing store-product price may be inserted.
+                // Existing prices are never overwritten; future Arkan prices are observed separately.
+                'price' => isset($row['Pkg1Price5']) && is_numeric($row['Pkg1Price5'])
+                    ? max(0, (float) $row['Pkg1Price5'])
+                    : null,
                 'is_active' => true,
                 'created_at' => now(),
                 'updated_at' => now(),
