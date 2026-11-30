@@ -83,8 +83,12 @@ final class ArkanConnectorSource implements ArkanReadSource
         $rows = [];
         $last = $afterId;
         foreach ($json['rows'] as $row) {
-            if (! is_array($row) || ! is_numeric($row['ID'] ?? null)
-                || (int) $row['ID'] <= $last) {
+            $id = is_array($row) ? ($row['ID'] ?? null) : null;
+            if (! is_array($row)
+                || (! is_int($id) && ! is_string($id))
+                || ! preg_match('/^[1-9][0-9]*$/D', (string) $id)
+                || filter_var($id, FILTER_VALIDATE_INT) === false
+                || (int) $id <= $last) {
                 throw new RuntimeException('Arkan Connector source key order is invalid.');
             }
 

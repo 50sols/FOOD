@@ -156,6 +156,11 @@ class ArkanAdditiveMaterializerTest extends TestCase
         $this->assertSame(1, $importer->apply('products', [$row], $storeId, $catalogId, $unitId)['created']);
         $this->assertSame(1, DB::table('arkan_price_observations')->count());
         $this->assertSame(12.5, (float) DB::table('store_products')->value('price'));
+        // A source price must never leak into the native per-package price override.
+        $this->assertDatabaseHas('product_selling_units', [
+            'product_id' => (int) DB::table('products')->value('id'),
+            'code' => 'PKG1', 'price' => null, 'is_base' => true,
+        ]);
 
         DB::table('store_products')->update(['price' => 99.0]);
         $importer->apply('products', [$row], $storeId, $catalogId, $unitId);
@@ -245,6 +250,70 @@ class ArkanAdditiveMaterializerTest extends TestCase
         $restored = app(ArkanPriceAuthority::class)->apply($original, $targets, null);
         $this->assertSame(99.0, $restored[$storeId.':'.$productId]['price']);
         $this->assertSame(99.0, (float) DB::table('store_products')->value('price'));
+    }
+
+    public function test_bad_source_ids_are_skipped_without_truncation_or_cross_record_aliases(): void
+    {
+        $rows = [
+            ['ID' => '44.5', 'Name_Ar' => 'Fractional source ID'],
+            ['ID' => '4e3', 'Name_Ar' => 'Scientific source ID'],
+            ['ID' => '999999999999999999999999999', 'Name_Ar' => 'Overflow source ID'],
+            ['ID' => -22, 'Name_Ar' => 'Negative source ID'],
+        ];
+
+        $result = app(ArkanAdditiveMaterializer::class)->apply('customers', $rows, 1);
+
+        $this->assertSame(4, $result['skipped']);
+        $this->assertSame(0, DB::table('customers')->count());
+        $this->assertSame(0, DB::table('arkan_import_links')->count());
+    }
+
+    public function test_arkan_package_import_preserves_existing_native_base_unit(): void
+    {
+        $storeId = (int) DB::table('stores')
+            ->join('store_types', 'stores.store_type_id', '=', 'store_types.id')
+            ->where('store_types.code', 'B2B')->value('stores.id');
+        $catalogId = (int) DB::table('catalogs')->insertGetId([
+            'store_id' => $storeId, 'channel' => 'b2b',
+            'code' => 'QA-ARKAN-NATIVE', 'name' => 'Native Arkan Test',
+            'is_active' => true, 'is_migration_quarantine' => false,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $unitId = (int) DB::table('units')->insertGetId([
+            'code' => 'QA-ARKAN-BAG', 'name' => 'Bag',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $productId = (int) DB::table('products')->insertGetId([
+            'catalog_id' => $catalogId, 'unit_id' => $unitId,
+            'sku' => 'QA-ARKAN-PRODUCT', 'name' => 'Native bags',
+            'is_active' => true, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('product_selling_units')->insert([
+            'product_id' => $productId, 'unit_id' => $unitId,
+            'code' => 'QA-ARKAN-BAG', 'name' => 'Bag',
+            'conversion_factor' => 1, 'price' => null,
+            'is_base' => true, 'is_active' => true,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('arkan_import_links')->insert([
+            'source_system' => 'foodex_sqlserver', 'source_table' => 'wh_Items',
+            'source_key' => '875', 'target_table' => 'products',
+            'target_id' => $productId, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        app(ArkanAdditiveMaterializer::class)->apply('products', [[
+            'ID' => 875, 'Name_Ar' => 'Arkan Product',
+            'Pkg1Price5' => 85, 'Pkg1Qty' => 1,
+        ]], $storeId, $catalogId, $unitId);
+
+        $this->assertSame(1, DB::table('product_selling_units')
+            ->where('product_id', $productId)->where('is_base', true)->count());
+        $this->assertDatabaseHas('product_selling_units', [
+            'product_id' => $productId, 'code' => 'PKG1',
+            'price' => null, 'is_base' => false,
+        ]);
+        $this->assertSame('Native bags',
+            DB::table('products')->where('id', $productId)->value('name'));
     }
 
     public function test_real_arkan_source_execution_remains_locked_before_owner_acceptance(): void

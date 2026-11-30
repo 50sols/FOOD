@@ -328,8 +328,12 @@ final class ArkanAdditiveMaterializer
                 'code' => $code,
                 'name' => $name !== '' ? $name : ($package === 1 ? 'Base' : 'Package '.$package),
                 'conversion_factor' => number_format($conversion, 3, '.', ''),
-                'price' => $prices !== [] ? end($prices) : null,
-                'is_base' => $package === 1,
+                // Imported package prices are source observations, never native
+                // fixed-price overrides (including when the master switch is OFF).
+                'price' => null,
+                // Preserve the native base unit when a mapped product already has one.
+                'is_base' => $package === 1 && ! DB::table('product_selling_units')
+                    ->where('product_id', $productId)->where('is_base', true)->exists(),
                 'is_active' => true,
                 'created_at' => now(),
                 'updated_at' => now(),
@@ -525,7 +529,10 @@ final class ArkanAdditiveMaterializer
     private function sourceKey(array $row): ?string
     {
         $value = $row['ID'] ?? null;
-        if (! is_numeric($value) || (int) $value <= 0) {
+        // Decimal/scientific/overflow identifiers must never alias a real Arkan ID.
+        if ((! is_int($value) && ! is_string($value))
+            || ! preg_match('/^[1-9][0-9]*$/D', (string) $value)
+            || filter_var($value, FILTER_VALIDATE_INT) === false) {
             return null;
         }
 

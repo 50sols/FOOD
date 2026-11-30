@@ -161,6 +161,30 @@ class ArkanIntegrationP0Test extends TestCase
         $this->actingAs($admin)->get('/admin/settings/arkan')->assertDontSee('test-private-token');
     }
 
+    public function test_connector_rejects_decimal_and_scientific_source_ids(): void
+    {
+        $source = app(\App\Services\Arkan\ArkanConnectorSource::class);
+        $connection = ['endpoint' => 'https://arkan.example.test/api', 'token' => 'fake-read-token'];
+
+        foreach (['9.5', '1e4', '9999999999999999999999999'] as $badId) {
+            Http::fake([
+                'https://arkan.example.test/api/v1/rows*' => Http::response([
+                    'ok' => true,
+                    'rows' => [['ID' => $badId, 'Name_Ar' => 'Bad source identifier']],
+                    'next_cursor' => null,
+                ]),
+            ]);
+
+            $blocked = false;
+            try {
+                $source->page($connection, 'wh_Customers');
+            } catch (\RuntimeException $exception) {
+                $blocked = true;
+            }
+            $this->assertTrue($blocked, 'Expected malformed Arkan ID to be rejected.');
+        }
+    }
+
     public function test_master_off_remains_available_when_runtime_approval_is_revoked(): void
     {
         $admin = $this->admin('SUPER_ADMIN');
