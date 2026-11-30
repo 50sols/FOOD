@@ -127,7 +127,8 @@ final class ArkanIntegrationSettings
             $state['stock_allocation_percent'] = min(100, max(0, (int) ($input['stock_allocation_percent'] ?? 75)));
             $state['price_authority_enabled'] = (bool) ($input['price_authority_enabled'] ?? false);
             $state['stock_authority_enabled'] = (bool) ($input['stock_authority_enabled'] ?? false);
-            if (($state['price_authority_enabled'] || $state['stock_authority_enabled'])
+            if ($state['enabled']
+                && ($state['price_authority_enabled'] || $state['stock_authority_enabled'])
                 && ! config('arkan.allow_runtime_authority', false)) {
                 throw ValidationException::withMessages([
                     'price_authority_enabled' => [__('arkan_integration.authority_warning')],

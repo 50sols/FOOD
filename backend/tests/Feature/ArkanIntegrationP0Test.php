@@ -161,6 +161,33 @@ class ArkanIntegrationP0Test extends TestCase
         $this->actingAs($admin)->get('/admin/settings/arkan')->assertDontSee('test-private-token');
     }
 
+    public function test_master_off_remains_available_when_runtime_approval_is_revoked(): void
+    {
+        $admin = $this->admin('SUPER_ADMIN');
+        config()->set('arkan.allow_runtime_authority', true);
+
+        $enabled = $this->connectionInput([
+            'enabled' => 1,
+            'products_enabled' => 1,
+            'price_authority_enabled' => 1,
+        ]);
+
+        $this->actingAs($admin)->put('/admin/settings/arkan', $enabled)->assertRedirect();
+        $this->assertTrue(app(ArkanIntegrationSettings::class)->snapshot()['enabled']);
+
+        config()->set('arkan.allow_runtime_authority', false);
+        $this->actingAs($admin)->put('/admin/settings/arkan', [
+            ...$enabled,
+            'enabled' => 0,
+        ])->assertRedirect();
+
+        $this->assertFalse(app(ArkanIntegrationSettings::class)->snapshot()['enabled']);
+
+        $this->actingAs($admin)->put('/admin/settings/arkan', $enabled)
+            ->assertSessionHasErrors('price_authority_enabled');
+        $this->assertFalse(app(ArkanIntegrationSettings::class)->snapshot()['enabled']);
+    }
+
     /** @return array<string,mixed> */
     private function connectionInput(array $overrides = []): array
     {
