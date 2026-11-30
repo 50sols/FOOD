@@ -1,6 +1,19 @@
 <?php
 
 return [
+    'mixed_units' => [
+        'action' => 'Selling units',
+        'title' => 'Bag and carton selling',
+        'help' => 'The bag price is the base price. Carton price equals bag price × bags per carton. Both units may appear in one order.',
+        'bag_price' => 'Base bag price',
+        'bags_per_carton' => 'Bags per carton',
+        'stock_note' => 'Inventory is consumed in bags, not carton counts.',
+        'close' => 'Close',
+        'cancel' => 'Cancel',
+        'save' => 'Save selling units',
+        'saved' => 'Bag price and carton quantity saved.',
+    ],
+
     'title' => 'Catalog overview',
     'subtitle' => 'Operational catalog, product lifecycle and commercial health from the existing product master.',
     'tabs' => [

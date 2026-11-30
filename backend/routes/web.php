@@ -777,6 +777,7 @@ Route::prefix('admin')
         Route::delete('/business/drivers/{driver}', [BusinessManagementController::class, 'destroyDriver'])->name('business.drivers.destroy');
         Route::post('/catalog/products', [CatalogManagementController::class, 'storeProduct'])->name('catalog.products.store');
         Route::patch('/catalog/products/{product}', [CatalogManagementController::class, 'updateProduct'])->name('catalog.products.update');
+        Route::put('/catalog/products/{product}/carton', [CatalogManagementController::class, 'configureProductCarton'])->whereNumber('product')->name('catalog.products.carton');
         Route::patch('/catalog/products/{product}/inline', [CatalogManagementController::class, 'updateProductInline'])->whereNumber('product')->name('catalog.products.inline');
         Route::patch('/catalog/products/{product}/app-order', [CatalogManagementController::class, 'reorderAppProduct'])->whereNumber('product')->name('catalog.products.app-order');
         Route::patch('/catalog/products/{product}/grid-image', [CatalogManagementController::class, 'replaceProductGridImage'])->whereNumber('product')->name('catalog.products.grid-image');
