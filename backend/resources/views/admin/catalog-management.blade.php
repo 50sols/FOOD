@@ -391,6 +391,11 @@ value="{{ old('bag_price', $p->grid_price) }}" inputmode="decimal"></label>
 <input type="number" name="bags_per_carton" min="2" max="10000" step="1" required
 value="{{ old('bags_per_carton', $p->carton_quantity ?? 12) }}" inputmode="numeric"></label>
 </div>
+<label>{{ __('catalog_completion.mixed_units.break_pack_policy') }}
+<select name="break_pack_policy" required>
+<option value="mixed" @selected(old('break_pack_policy', $p->carton_break_pack_policy ?? 'mixed') === 'mixed')>{{ __('catalog_completion.mixed_units.policy_mixed') }}</option>
+<option value="full-pack-only" @selected(old('break_pack_policy', $p->carton_break_pack_policy ?? 'mixed') === 'full-pack-only')>{{ __('catalog_completion.mixed_units.policy_full_pack_only') }}</option>
+</select></label>
 <p class="muted">{{ __('catalog_completion.mixed_units.stock_note') }}</p>
 <div class="catalog-dialog-actions">
 <button type="button" class="btn" data-dialog-close>{{ __('catalog_completion.mixed_units.cancel') }}</button>
