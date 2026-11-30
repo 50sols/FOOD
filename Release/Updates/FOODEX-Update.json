@@ -2,11 +2,11 @@
   "schema_version": 1,
   "available": true,
   "package": "FOODEX-Update.zip",
-  "target_version": "1.0.127",
-  "minimum_current_version": "1.0.125",
-  "source_base": "1a4d2ba341424c816040a7185a9ab1df59c3d574",
-  "source_commit": "a75d3780a8cf1eeb702781adbb17a5dcfd7d8130",
-  "sha256": "fd7c801c333c902d5d6704283eba75de24c7aeae46bcbbe6ebaac6e5dc6fdf46",
+  "target_version": "1.0.128",
+  "minimum_current_version": "1.0.127",
+  "source_base": "a75d3780a8cf1eeb702781adbb17a5dcfd7d8130",
+  "source_commit": "1bb14f5463d0de822564c7fe1d30905a686850e9",
+  "sha256": "ed11ebda5143238214972eddec362bdc322fedb64d4b9fd67572fbd4a11d722f",
   "contains_migrations": true,
   "migrations": [
     "backend/database/migrations/0001_01_01_000000_create_users_table.php",
@@ -229,22 +229,23 @@
     "backend/database/migrations/2026_11_05_092000_enable_existing_wholesale_flash_customer_app_discovery.php",
     "backend/database/migrations/2026_11_08_070000_create_order_customer_service_discounts.php",
     "backend/database/migrations/2026_11_08_071000_create_platform_owner_registry.php",
-    "backend/database/migrations/2026_11_08_072000_restore_customer_service_discount_permission.php"
+    "backend/database/migrations/2026_11_08_072000_restore_customer_service_discount_permission.php",
+    "backend/database/migrations/2026_11_30_121000_allow_mixed_units_in_cart.php"
   ],
   "delta": {
-    "file_count": 1999,
-    "source_file_count": 1882,
+    "file_count": 2000,
+    "source_file_count": 1883,
     "files_manifest": "FOODEX-Update.files.txt"
   },
   "requires_full_redeploy": false,
   "reason": null,
-  "release_notes": "Fix the cramped Customer Service multi-assignee control on the Orders grid with an accessible RTL/LTR modal, prechecked current members, multi-selection and clear-all, preserving team scope, history and audit (PR #2496). Forward-port the data-preserving platform_owner_registry interrupted-migration recovery and the missing orders.customer_service_discount permission backfill before BuiltInJobRoleSeeder (from Recovery 125 r2 PR #2497). Build an immutable 1.0.127 Dashboard ZIP directly upgradeable from installed 1.0.125, including all 1.0.126 Dashboard/backend functionality; no intermediate 126 installation. Exercise the exact 125→127 Update ZIP on MySQL with a partial owner registry migration, missing discount permission, live order, assignment, discount audit, .env and uploads preserved. Ship one exact-commit full Laravel Setup ZIP with Composer production dependencies, signed OIDC build provenance, SHA-256 manifest and synchronized 1.0.127+127 Customer/Driver/Van APKs, with fresh install and upgrade acceptance.",
+  "release_notes": "Add an isolated native cart line identity for each product and selling unit; preserve legacy rows and allow one carton plus loose bags in the same cart and order. Configure bag base price, number of bags per carton, and a controlled mixed/full-carton-only policy directly from Catalog → Products with authorized AR/EN management. Aggregate stock and commercial quota validation by base bag quantity across unit lines, while preserving line-level invoice/order and delivery snapshots. Update Customer cart UX and Driver delivery details; validate Van compatibility, three-app builds, and historical data preservation. Gate release on required exact-head CI, actual signed Setup ZIP fresh installation, direct 1.0.127→1.0.128 Update ZIP upgrade and synchronized 1.0.128+128 APKs. Do not equate CI build success with live deployment.",
   "dashboard_fields": {
-    "target_version": "1.0.127",
-    "minimum_current_version": "1.0.125",
-    "source_commit": "a75d3780a8cf1eeb702781adbb17a5dcfd7d8130",
-    "sha256": "fd7c801c333c902d5d6704283eba75de24c7aeae46bcbbe6ebaac6e5dc6fdf46",
+    "target_version": "1.0.128",
+    "minimum_current_version": "1.0.127",
+    "source_commit": "1bb14f5463d0de822564c7fe1d30905a686850e9",
+    "sha256": "ed11ebda5143238214972eddec362bdc322fedb64d4b9fd67572fbd4a11d722f",
     "contains_migrations": true,
-    "release_notes": "Fix the cramped Customer Service multi-assignee control on the Orders grid with an accessible RTL/LTR modal, prechecked current members, multi-selection and clear-all, preserving team scope, history and audit (PR #2496). Forward-port the data-preserving platform_owner_registry interrupted-migration recovery and the missing orders.customer_service_discount permission backfill before BuiltInJobRoleSeeder (from Recovery 125 r2 PR #2497). Build an immutable 1.0.127 Dashboard ZIP directly upgradeable from installed 1.0.125, including all 1.0.126 Dashboard/backend functionality; no intermediate 126 installation. Exercise the exact 125→127 Update ZIP on MySQL with a partial owner registry migration, missing discount permission, live order, assignment, discount audit, .env and uploads preserved. Ship one exact-commit full Laravel Setup ZIP with Composer production dependencies, signed OIDC build provenance, SHA-256 manifest and synchronized 1.0.127+127 Customer/Driver/Van APKs, with fresh install and upgrade acceptance."
+    "release_notes": "Add an isolated native cart line identity for each product and selling unit; preserve legacy rows and allow one carton plus loose bags in the same cart and order. Configure bag base price, number of bags per carton, and a controlled mixed/full-carton-only policy directly from Catalog → Products with authorized AR/EN management. Aggregate stock and commercial quota validation by base bag quantity across unit lines, while preserving line-level invoice/order and delivery snapshots. Update Customer cart UX and Driver delivery details; validate Van compatibility, three-app builds, and historical data preservation. Gate release on required exact-head CI, actual signed Setup ZIP fresh installation, direct 1.0.127→1.0.128 Update ZIP upgrade and synchronized 1.0.128+128 APKs. Do not equate CI build success with live deployment."
   }
 }
