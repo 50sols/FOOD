@@ -1,0 +1,75 @@
+name: Owner V2 archive — one-time leaf branch cleanup
+
+# Runs only when this reviewed workflow FIRST arrives on protected main.
+# Never scheduled; never workflow_dispatch; no V2 implementation or build.
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/owner-v2-archive-leaf-cleanup.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  archive-leaf-refs:
+    if: ${{ github.repository == '50sols/FOOD' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Delete only owner-approved frozen V2 leaf refs
+        uses: actions/github-script@v8
+        with:
+          script: |
+            // #2503 owner decision (2026-11-30); tracked by #4415.
+            // WARNING: Never touch Foodex_V2, main, release/* or anything else.
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const archiveIntegrationSha = '09c698c54b7130a9d96c1e38cd4c487df7ff227c';
+            const frozenLeaves = Object.freeze({
+              'feat/2559-v2-profitability-rule-authority': '54c5228179207fee821d0051fbb76c5a9fef54f4',
+              'feat/2706-v2-b2b-pricing-setup-readiness': 'da1397d83b9153c8ac1de84863731ee2db8121b6',
+              'feat/2840-v2-erp-readiness-reports': 'bcad5450d0cacda2fb4172e9ec5b79988a0c1cd1',
+              'feat/2858-v2-erp-operational-workflow-evidence': 'a747e6263d1763562ac96c17b7c04080863ef319',
+              'fix/2846-v2-organization-setup-guidance': '3bfef585ef89056495bc599be0bbd50385746b85',
+              'fix/4069-v2-notification-center-get-shapes': 'd475172893fd52b2ff5b01fe9dd772f0172fd25c',
+              'fix/4295-v2-retail-orders-canonical-selector-hardening': 'b25b89cebafd124eeef9811278622a2f64953137',
+              'fix/4319-v2-order-feed-channel-store-type': '01016e3e2c8277058cadcf5ef3f62185efecbf3c',
+              'test/2696-v2-ar-officer-authorization-contract': '7b98fd23e66056906d741054ac47ebb220debfe8',
+              'test/2697-v2-ap-officer-least-privilege-contract': 'ca7ed84db5c764ebd288b021d9ffa25f44b683bb',
+              'test/2844-v2-vendor-ledger-ownership-isolation': '180bef53cf0ac2e5c532ca7b9405c0af03af0e93',
+              'test/2845-v2-erp-entitlement-maker-checker-boundaries': '937c2b8cb54c382fda67d3c68daebc177089d10a',
+            });
+
+            // Preflight ALL refs first; fail before changing anything on drift.
+            const archiveRef = await github.rest.git.getRef({ owner, repo, ref: 'heads/Foodex_V2' });
+            if (archiveRef.data.object.sha !== archiveIntegrationSha) {
+              throw new Error('Foodex_V2 archive HEAD drift: aborting cleanup');
+            }
+            const missing = [];
+            for (const [name, expected] of Object.entries(frozenLeaves)) {
+              if (!name.includes('-v2-')) throw new Error('Leaf allowlist invariant failed: ' + name);
+              try {
+                const ref = await github.rest.git.getRef({ owner, repo, ref: 'heads/' + name });
+                if (ref.data.object.sha !== expected) {
+                  throw new Error('Branch SHA drift: ' + name + ', refusing deletion');
+                }
+              } catch (error) {
+                if (error.status === 404) missing.push(name);
+                else throw error;
+              }
+            }
+            core.info('Owner-approved 12 leaf refs preflight passed; already absent: ' + missing.join(', '));
+            for (const name of Object.keys(frozenLeaves)) {
+              if (missing.includes(name)) continue;
+              // Branch histories are recorded in this workflow and the closed PRs.
+              await github.rest.git.deleteRef({ owner, repo, ref: 'heads/' + name });
+              core.info('Deleted archived V2 leaf: ' + name);
+            }
+            const finalRef = await github.rest.git.getRef({ owner, repo, ref: 'heads/Foodex_V2' });
+            if (finalRef.data.object.sha !== archiveIntegrationSha) {
+              throw new Error('Archive integration ref unexpectedly changed');
+            }
+            core.info('V2 leaf cleanup finished; Foodex_V2 remains at ' + archiveIntegrationSha);
