@@ -664,6 +664,60 @@ class ArkanAdditiveMaterializerTest extends TestCase
         $this->assertTrue($blocked);
     }
 
+    public function test_warehouse_mapping_must_be_unique_before_arkan_stock_is_saleable(): void
+    {
+        $storeId = app(WholesalePrincipal::class)->storeId();
+        $warehouseId = app(WholesalePrincipal::class)->warehouseId();
+        $catalogId = (int) DB::table('catalogs')->insertGetId([
+            'store_id' => $storeId, 'channel' => 'b2b', 'code' => 'ARKAN-WH-IDENTITY',
+            'name' => 'Warehouse identity QA', 'is_active' => true,
+            'is_migration_quarantine' => false, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $unitId = (int) DB::table('units')->insertGetId([
+            'code' => 'ARKAN-WH-UNIT', 'name' => 'Each',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $productId = (int) DB::table('products')->insertGetId([
+            'catalog_id' => $catalogId, 'unit_id' => $unitId,
+            'sku' => 'ARKAN-WH-QA', 'name' => 'Mapped Warehouse Product',
+            'is_active' => true, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('arkan_import_links')->insert([
+            'source_system' => 'foodex_sqlserver', 'source_table' => 'wh_Items',
+            'source_key' => '8600', 'target_table' => 'products',
+            'target_id' => $productId, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('legacy_import_mappings')->insert([
+            'source_system' => 'foodex_sqlserver', 'source_table' => 'wh_Stores',
+            'source_key' => '100', 'target_table' => 'warehouses',
+            'target_id' => $warehouseId, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        app(ArkanStockObservations::class)->append(
+            $productId, '8600', '100', '100', CarbonImmutable::now(),
+        );
+        config()->set('arkan.allow_runtime_authority', true);
+        app(ArkanIntegrationSettings::class)->save([
+            'environment' => 'local', 'mode' => 'direct_sql',
+            'host' => '127.0.0.1', 'database' => 'Foodex',
+            'port' => 1433, 'username' => 'read_only',
+            'enabled' => true, 'products_enabled' => true,
+            'stock_authority_enabled' => true,
+        ]);
+        $stock = app(ArkanStockAuthority::class);
+        $this->assertSame(75.0, $stock->availableForWarehouse(
+            $productId, $warehouseId, 100.0, 0.0,
+        ));
+
+        DB::table('legacy_import_mappings')->insert([
+            'source_system' => 'foodex_sqlserver', 'source_table' => 'wh_Stores',
+            'source_key' => '101', 'target_table' => 'warehouses',
+            'target_id' => $warehouseId, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $this->assertSame(0.0, $stock->availableForWarehouse(
+            $productId, $warehouseId, 100.0, 0.0,
+        ));
+    }
+
     public function test_real_arkan_source_execution_remains_locked_before_owner_acceptance(): void
     {
         config()->set('arkan.allow_real_source_trials', false);
