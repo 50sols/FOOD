@@ -55,7 +55,8 @@ final class ArkanSyncScheduleService
                 ->where('environment', $environment)->where('domain', $domain)
                 ->where('store_id', $storeId)->lockForUpdate()->first();
 
-            if ($existing !== null && in_array($existing->last_status, ['queued', 'running'], true)) {
+            $busy = $existing !== null && in_array($existing->last_status, ['queued', 'running'], true);
+            if ($busy && ! empty($input['enabled'])) {
                 throw ValidationException::withMessages(['schedule' => __('arkan_integration.schedule_busy')]);
             }
 
@@ -66,8 +67,10 @@ final class ArkanSyncScheduleService
                 'interval_minutes' => $interval,
                 'enabled' => (bool) ($input['enabled'] ?? false),
                 'next_due_at' => ! empty($input['enabled']) ? now() : null,
-                'last_status' => 'configured',
-                'last_error_code' => null,
+                // Emergency OFF invalidates queued tokens immediately; a running
+                // coordinator checks this token before each source page.
+                'last_status' => $busy ? 'paused' : 'configured',
+                'last_error_code' => $busy ? 'operator_stopped' : null,
                 'dispatch_token' => null,
                 'updated_by' => $actorId,
                 'updated_at' => now(),

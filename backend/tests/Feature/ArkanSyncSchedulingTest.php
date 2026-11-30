@@ -220,7 +220,7 @@ class ArkanSyncSchedulingTest extends TestCase
         $this->assertDatabaseCount('arkan_sync_runs', 0);
     }
 
-    public function test_queued_schedule_cannot_be_edited_during_ambiguous_delivery(): void
+    public function test_queued_schedule_can_be_stopped_but_not_rescheduled_while_in_flight(): void
     {
         $admin = $this->admin('SUPER_ADMIN');
         $storeId = app(WholesalePrincipal::class)->storeId();
@@ -230,9 +230,20 @@ class ArkanSyncSchedulingTest extends TestCase
         DB::table('arkan_sync_schedules')->update(['last_status' => 'queued']);
 
         $this->actingAs($admin)->put(route('admin.arkan-integration.schedules.update'), [
-            ...$this->scheduleInput(), 'store_id' => $storeId, 'enabled' => 0,
+            ...$this->scheduleInput(), 'store_id' => $storeId,
+            'enabled' => 1, 'interval_minutes' => 5,
         ])->assertSessionHasErrors('schedule');
         $this->assertDatabaseHas('arkan_sync_schedules', ['domain' => 'customers', 'enabled' => 1]);
+
+        // Emergency OFF must succeed even when a job is queued.
+        $this->actingAs($admin)->put(route('admin.arkan-integration.schedules.update'), [
+            ...$this->scheduleInput(), 'store_id' => $storeId, 'enabled' => 0,
+        ])->assertRedirect();
+        $this->assertDatabaseHas('arkan_sync_schedules', [
+            'domain' => 'customers', 'enabled' => 0,
+            'last_status' => 'paused', 'dispatch_token' => null,
+            'next_due_at' => null,
+        ]);
     }
 
     /** @return array<string,mixed> */

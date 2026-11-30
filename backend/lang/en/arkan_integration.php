@@ -51,7 +51,7 @@ return [
     'pager_first' => 'First page',
     'pager_last' => 'Last page',
     'interval_options' => [1 => 'Every minute', 5 => 'Every 5 minutes', 15 => 'Every 15 minutes', 30 => 'Every 30 minutes', 60 => 'Hourly', 180 => 'Every 3 hours', 360 => 'Every 6 hours', 720 => 'Every 12 hours', 1440 => 'Daily'],
-    'schedule_status' => ['configured' => 'Configured', 'queued' => 'Queued', 'running' => 'Running', 'completed' => 'Completed', 'failed' => 'Failed', 'stalled' => 'Needs review'],
+    'schedule_status' => ['paused' => 'Stopped by administrator', 'configured' => 'Configured', 'queued' => 'Queued', 'running' => 'Running', 'completed' => 'Completed', 'failed' => 'Failed', 'stalled' => 'Needs review'],
     'domains' => 'Additive import controls (armed only after P3 real-source trial approval)',
     'enable_customers' => 'Customers & addresses: add missing only',
     'enable_products' => 'Products and immutable price history',
