@@ -42,15 +42,17 @@ final class ArkanStockAuthority
         }
 
         $state = $this->settings->snapshot();
-        $link = DB::table('arkan_import_links')
+        $sourceKeys = DB::table('arkan_import_links')
             ->where('source_system', 'foodex_sqlserver')
             ->where('source_table', 'wh_Items')
             ->where('target_table', 'products')
             ->where('target_id', $productId)
-            ->first(['source_key']);
-        if ($link === null) {
-            return null;
+            ->distinct()->limit(2)->pluck('source_key');
+        if ($sourceKeys->count() !== 1) {
+            // A missing or ambiguous Arkan identity cannot authorize a sale.
+            return 0.0;
         }
+        $sourceKey = (string) $sourceKeys->first();
 
         // Never infer which Arkan warehouse owns a FOODEX principal warehouse.
         $warehouse = DB::table('legacy_import_mappings')
@@ -64,7 +66,7 @@ final class ArkanStockAuthority
         }
 
         $current = $this->observations->currentAllocation(
-            (string) $link->source_key,
+            $sourceKey,
             (string) $warehouse->source_key,
             (int) $state['stock_allocation_percent'],
             (string) $currentReserved,

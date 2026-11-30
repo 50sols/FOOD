@@ -49,6 +49,11 @@ final class ArkanAdditiveMaterializer
         }
 
         $customerId = $this->existingTarget('wh_Customers', $sourceKey, 'customers');
+        if ($customerId !== null && $this->claimedByDifferentSource('wh_Customers', $sourceKey, 'customers', $customerId)) {
+            $this->conflict('wh_Customers', $sourceKey, 'duplicate_customer_target_identity');
+
+            return 'conflicts';
+        }
         // Mapped identities are authoritative only when their linked entities
         // still belong to the same B2B customer. Never splice a B2C identity or
         // another source customer's account into the import.
@@ -277,6 +282,11 @@ final class ArkanAdditiveMaterializer
         }
 
         $id = $this->existingTarget('wh_Items', $sourceKey, 'products');
+        if ($id !== null && $this->claimedByDifferentSource('wh_Items', $sourceKey, 'products', $id)) {
+            $this->conflict('wh_Items', $sourceKey, 'duplicate_product_target_identity');
+
+            return 'conflicts';
+        }
         if ($id !== null && ! DB::table('products')->where('id', $id)->exists()) {
             $this->conflict('wh_Items', $sourceKey, 'deleted_legacy_product');
 
@@ -545,6 +555,27 @@ final class ArkanAdditiveMaterializer
         ]);
 
         return 'created';
+    }
+
+    private function claimedByDifferentSource(string $table, string $key, string $target, int $id): bool
+    {
+        $alreadyMapped = DB::table('arkan_import_links')
+            ->where('source_system', self::SOURCE_SYSTEM)
+            ->where('source_table', $table)
+            ->where('target_table', $target)
+            ->where('target_id', $id)
+            ->where('source_key', '!=', $key)->exists();
+        if ($alreadyMapped) {
+            return true;
+        }
+
+        return Schema::hasTable('legacy_import_mappings')
+            && DB::table('legacy_import_mappings')
+                ->where('source_system', self::SOURCE_SYSTEM)
+                ->where('source_table', $table)
+                ->where('target_table', $target)
+                ->where('target_id', $id)
+                ->where('source_key', '!=', $key)->exists();
     }
 
     private function existingTarget(string $table, string $key, string $target): ?int

@@ -44,12 +44,21 @@ final class ArkanPriceAuthority
         }
 
         $ids = array_values(array_unique(array_column($targets, 'product_id')));
-        $sourceKeysByProduct = DB::table('arkan_import_links')
+        $links = DB::table('arkan_import_links')
             ->where('source_system', 'foodex_sqlserver')
             ->where('source_table', 'wh_Items')
             ->where('target_table', 'products')
             ->whereIn('target_id', $ids)
-            ->pluck('source_key', 'target_id')->all();
+            ->get(['target_id', 'source_key']);
+        $sourceKeysByProduct = [];
+        foreach ($links as $link) {
+            $productId = (int) $link->target_id;
+            if (isset($sourceKeysByProduct[$productId])
+                && $sourceKeysByProduct[$productId] !== (string) $link->source_key) {
+                throw new HttpException(409, 'Arkan product has conflicting source identities.');
+            }
+            $sourceKeysByProduct[$productId] = (string) $link->source_key;
+        }
         if ($sourceKeysByProduct === []) {
             return $resolved;
         }

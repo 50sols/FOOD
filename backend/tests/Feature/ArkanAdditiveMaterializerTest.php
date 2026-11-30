@@ -588,6 +588,86 @@ class ArkanAdditiveMaterializerTest extends TestCase
         $guard->assertQuantityEditable($productId);
     }
 
+    public function test_duplicate_arkan_source_customers_cannot_alias_one_target_identity(): void
+    {
+        $engine = app(ArkanAdditiveMaterializer::class);
+        $engine->apply('customers', [['ID' => 770, 'Name_Ar' => 'Canonical Arkan Buyer']], 1);
+        $target = (int) DB::table('arkan_import_links')
+            ->where('source_table', 'wh_Customers')->where('source_key', '770')
+            ->where('target_table', 'customers')->value('target_id');
+        DB::table('arkan_import_links')->insert([
+            'source_system' => 'foodex_sqlserver', 'source_table' => 'wh_Customers',
+            'source_key' => '771', 'target_table' => 'customers',
+            'target_id' => $target, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        $result = $engine->apply('customers', [[
+            'ID' => 771, 'Name_Ar' => 'Another Arkan Buyer',
+            'Address' => 'Must not be linked to buyer 770',
+        ]], 1);
+        $this->assertSame(1, $result['conflicts']);
+        $this->assertSame(1, DB::table('customers')->count());
+        $this->assertSame(0, DB::table('addresses')->count());
+        $this->assertDatabaseHas('arkan_import_conflicts', [
+            'source_table' => 'wh_Customers', 'source_key' => '771',
+            'reason' => 'duplicate_customer_target_identity',
+        ]);
+    }
+
+    public function test_arbitrary_second_product_source_key_fails_price_authority_closed(): void
+    {
+        $storeId = app(WholesalePrincipal::class)->storeId();
+        $catalogId = (int) DB::table('catalogs')->insertGetId([
+            'store_id' => $storeId, 'channel' => 'b2b',
+            'code' => 'ARKAN-SOURCE-ALIAS', 'name' => 'Source Alias QA',
+            'is_active' => true, 'is_migration_quarantine' => false,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $unitId = (int) DB::table('units')->insertGetId([
+            'code' => 'ARKAN-ALIAS-EA', 'name' => 'Each',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        app(ArkanAdditiveMaterializer::class)->apply('products', [[
+            'ID' => 871, 'Name_Ar' => 'Canonical Arkan Product',
+            'Pkg1Price5' => 15,
+        ]], $storeId, $catalogId, $unitId);
+        $productId = (int) DB::table('products')->where('sku', 'FDX-871')->value('id');
+        DB::table('arkan_import_links')->insert([
+            'source_system' => 'foodex_sqlserver',
+            'source_table' => 'wh_Items', 'source_key' => '872',
+            'target_table' => 'products', 'target_id' => $productId,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $conflicts = app(ArkanAdditiveMaterializer::class)->apply(
+            'products', [['ID' => 872, 'Name_Ar' => 'Different Arkan Item']],
+            $storeId, $catalogId, $unitId,
+        );
+        $this->assertSame(1, $conflicts['conflicts']);
+        $this->assertDatabaseHas('arkan_import_conflicts', [
+            'source_table' => 'wh_Items', 'source_key' => '872',
+            'reason' => 'duplicate_product_target_identity',
+        ]);
+
+        config()->set('arkan.allow_runtime_authority', true);
+        app(ArkanIntegrationSettings::class)->save([
+            'environment' => 'local', 'mode' => 'direct_sql',
+            'host' => '127.0.0.1', 'database' => 'Foodex',
+            'port' => 1433, 'username' => 'read_only',
+            'enabled' => true, 'products_enabled' => true,
+            'price_authority_enabled' => true,
+        ]);
+        $blocked = false;
+        try {
+            app(ArkanPriceAuthority::class)->apply(
+                [$storeId.':'.$productId => ['price' => 200]],
+                [['store_id' => $storeId, 'product_id' => $productId]], null,
+            );
+        } catch (HttpException $exception) {
+            $blocked = $exception->getStatusCode() === 409;
+        }
+        $this->assertTrue($blocked);
+    }
+
     public function test_real_arkan_source_execution_remains_locked_before_owner_acceptance(): void
     {
         config()->set('arkan.allow_real_source_trials', false);
