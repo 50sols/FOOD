@@ -10,6 +10,7 @@ use Database\Seeders\CoreReferenceSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Http;
+use RuntimeException;
 use Tests\TestCase;
 
 class ArkanIntegrationP0Test extends TestCase
@@ -178,7 +179,7 @@ class ArkanIntegrationP0Test extends TestCase
             $blocked = false;
             try {
                 $source->page($connection, 'wh_Customers');
-            } catch (\RuntimeException $exception) {
+            } catch (RuntimeException $exception) {
                 $blocked = true;
             }
             $this->assertTrue($blocked, 'Expected malformed Arkan ID to be rejected.');
