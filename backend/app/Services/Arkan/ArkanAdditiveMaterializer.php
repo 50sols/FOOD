@@ -133,13 +133,42 @@ final class ArkanAdditiveMaterializer
                 'b2b_customer_id' => (int) $this->existingTarget('wh_Customers', $sourceKey, 'b2b_customers'),
                 'company_name' => (string) DB::table('customers')->where('id', $customerId)->value('name'),
                 'status' => 'active',
-                'credit_limit' => 0,
+                'credit_limit' => is_numeric($row['CreditLimit'] ?? null)
+                    ? max(0, (float) $row['CreditLimit'])
+                    : 0,
                 'created_at' => now(),
                 'updated_at' => now(),
             ]);
         }
 
         $this->link('wh_Customers', $sourceKey, 'b2b_accounts', (int) $accountId);
+
+        // Customer 360 and platform directories must see imported B2B profiles,
+        // without creating a login or replacing an existing platform profile.
+        if (Schema::hasTable('platform_customers')) {
+            $platformId = $this->existingTarget('wh_Customers', $sourceKey, 'platform_customers');
+            if ($platformId === null) {
+                $platformId = DB::table('platform_customers')
+                    ->where('legacy_customer_id', $customerId)->value('id');
+            }
+            if ($platformId === null) {
+                $base = DB::table('customers')->where('id', $customerId)->first();
+                $platformId = DB::table('platform_customers')->insertGetId([
+                    'user_id' => null,
+                    'legacy_customer_id' => $customerId,
+                    'name' => $base->name,
+                    'phone' => $base->phone,
+                    'email' => $base->email,
+                    'is_active' => true,
+                    'origin_channel' => 'b2b',
+                    'registration_source' => 'import',
+                    'registered_at' => null,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            }
+            $this->link('wh_Customers', $sourceKey, 'platform_customers', (int) $platformId);
+        }
     }
 
     /** @param array<string,mixed> $row */

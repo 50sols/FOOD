@@ -3,6 +3,10 @@
 namespace Tests\Feature;
 
 use App\Services\Arkan\ArkanAdditiveMaterializer;
+use App\Services\Arkan\ArkanIntegrationSettings;
+use App\Services\Arkan\ArkanManagedProductGuard;
+use App\Services\Arkan\ArkanPriceAuthority;
+use Illuminate\Validation\ValidationException;
 use App\Services\Arkan\ArkanSyncCoordinator;
 use Database\Seeders\CoreReferenceSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -135,6 +139,51 @@ class ArkanAdditiveMaterializerTest extends TestCase
 
         $importer->apply('products', [[...$row, 'Pkg1Price5' => 14.25]], $storeId, $catalogId, $unitId);
         $this->assertSame(2, DB::table('arkan_price_observations')->count());
+        $this->assertSame(99.0, (float) DB::table('store_products')->value('price'));
+
+        $productId = (int) DB::table('products')->value('id');
+        $original = [
+            $storeId.':'.$productId => [
+                'price' => 99.0,
+                'minimum_quantity' => 1.0,
+                'ordering_increment' => 1.0,
+                'pack_size' => 1.0,
+                'case_size' => null,
+                'pack_label' => null,
+                'retail_reference_price' => null,
+            ],
+        ];
+        $settings = app(ArkanIntegrationSettings::class);
+        $config = [
+            'environment' => 'local',
+            'mode' => 'direct_sql',
+            'host' => '127.0.0.1',
+            'database' => 'Foodex',
+            'port' => 1433,
+            'username' => 'read_only',
+            'endpoint' => '',
+            'enabled' => true,
+            'products_enabled' => true,
+            'price_authority_enabled' => true,
+        ];
+        $settings->save($config);
+
+        $targets = [['store_id' => (int) $storeId, 'product_id' => $productId]];
+        $applied = app(ArkanPriceAuthority::class)->apply($original, $targets, null);
+        $this->assertSame(14.25, $applied[$storeId.':'.$productId]['price']);
+
+        $blocked = false;
+        try {
+            app(ArkanManagedProductGuard::class)->assertPriceEditable($productId);
+        } catch (ValidationException $exception) {
+            $blocked = true;
+        }
+        $this->assertTrue($blocked);
+
+        $settings->save([...$config, 'enabled' => false]);
+        app(ArkanManagedProductGuard::class)->assertPriceEditable($productId);
+        $restored = app(ArkanPriceAuthority::class)->apply($original, $targets, null);
+        $this->assertSame(99.0, $restored[$storeId.':'.$productId]['price']);
         $this->assertSame(99.0, (float) DB::table('store_products')->value('price'));
     }
 
