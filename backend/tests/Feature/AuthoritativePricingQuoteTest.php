@@ -122,6 +122,17 @@ class AuthoritativePricingQuoteTest extends TestCase
             'package_number' => 1, 'tier_number' => 5, 'source_price' => 14.25,
             'sequence' => 1, 'observed_at' => now(), 'created_at' => now(), 'updated_at' => now(),
         ]);
+        // Price authority requires explicit Arkan→FOODEX tier provenance.
+        $b2b = app(CustomerDomainResolver::class)->b2b($user);
+        $tierId = DB::table('b2b_accounts')->where('b2b_customer_id', $b2b->id)
+            ->value('price_tier_id');
+        if ($tierId !== null) {
+            DB::table('legacy_import_mappings')->insert([
+                'source_system' => 'foodex_sqlserver', 'source_table' => 'wh_PriceTypes',
+                'source_key' => '5', 'target_table' => 'b2b_price_tiers',
+                'target_id' => $tierId, 'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
         config()->set('arkan.allow_runtime_authority', true);
         $settings = app(ArkanIntegrationSettings::class);
         $profile = [
