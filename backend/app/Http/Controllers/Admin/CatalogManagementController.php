@@ -833,11 +833,19 @@ final class CatalogManagementController extends Controller
                     ->update(['conversion_factor' => 1, 'price' => null, 'is_active' => true, 'updated_at' => now()]);
             }
 
-            DB::table('store_products')->updateOrInsert(
-                ['store_id' => $storeId, 'product_id' => $product],
-                ['price' => (float) $data['bag_price'], 'is_active' => (bool) $productRecord->is_active,
-                    'updated_at' => now()],
-            );
+            $storeProduct = DB::table('store_products')
+                ->where('store_id', $storeId)->where('product_id', $product)->first(['id']);
+            if ($storeProduct === null) {
+                DB::table('store_products')->insert([
+                    'store_id' => $storeId, 'product_id' => $product,
+                    'price' => (float) $data['bag_price'], 'is_active' => (bool) $productRecord->is_active,
+                    'created_at' => now(), 'updated_at' => now(),
+                ]);
+            } else {
+                DB::table('store_products')->where('id', $storeProduct->id)->update([
+                    'price' => (float) $data['bag_price'], 'updated_at' => now(),
+                ]);
+            }
 
             $existingCarton = DB::table('product_selling_units')
                 ->where('product_id', $product)->where('code', 'CARTON')
@@ -859,10 +867,18 @@ final class CatalogManagementController extends Controller
                 DB::table('product_selling_units')->where('id', $existingCarton->id)->update($values);
             }
 
-            DB::table('product_commercial_policies')->updateOrInsert(
-                ['product_id' => $product],
-                ['break_pack_policy' => 'mixed', 'updated_at' => now()],
-            );
+            $policy = DB::table('product_commercial_policies')
+                ->where('product_id', $product)->first(['id']);
+            if ($policy === null) {
+                DB::table('product_commercial_policies')->insert([
+                    'product_id' => $product, 'break_pack_policy' => 'mixed',
+                    'created_at' => now(), 'updated_at' => now(),
+                ]);
+            } else {
+                DB::table('product_commercial_policies')->where('id', $policy->id)->update([
+                    'break_pack_policy' => 'mixed', 'updated_at' => now(),
+                ]);
+            }
         });
 
         app(AuditLogger::class)->record(
