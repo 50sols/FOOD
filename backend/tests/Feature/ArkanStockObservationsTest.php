@@ -1,0 +1,41 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Services\Arkan\ArkanStockObservations;
+use Carbon\CarbonImmutable;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Tests\TestCase;
+
+class ArkanStockObservationsTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_stock_history_is_append_only_and_never_mutates_native_inventory(): void
+    {
+        $service = app(ArkanStockObservations::class);
+        $time = CarbonImmutable::now();
+
+        $this->assertTrue($service->append(900, '123', 'wh-1', '1000', $time));
+        $this->assertFalse($service->append(900, '123', 'wh-1', '1000', $time));
+        $this->assertTrue($service->append(900, '123', 'wh-1', '900', $time));
+
+        $this->assertSame([1, 2], DB::table('arkan_stock_observations')
+            ->orderBy('sequence')->pluck('sequence')->map(static fn ($x): int => (int) $x)->all());
+        $this->assertSame(2, DB::table('arkan_stock_observations')->count());
+        $this->assertSame(0, DB::table('stock_movements')->count());
+        $this->assertSame(0, DB::table('inventories')->count());
+
+        $available = $service->currentAllocation('123', 'wh-1', 75, '125', '1');
+        $this->assertSame('550.000', $available['saleable']);
+        $this->assertFalse($available['stale']);
+    }
+
+    public function test_without_observation_fails_closed(): void
+    {
+        $result = app(ArkanStockObservations::class)->currentAllocation('999', 'wh-2', 75, '0');
+        $this->assertTrue($result['stale']);
+        $this->assertSame('0.000', $result['saleable']);
+    }
+}
