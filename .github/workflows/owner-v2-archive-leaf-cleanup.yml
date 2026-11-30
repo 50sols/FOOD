@@ -72,4 +72,31 @@ jobs:
             if (finalRef.data.object.sha !== archiveIntegrationSha) {
               throw new Error('Archive integration ref unexpectedly changed');
             }
+            // Clean the *governance* PR branch itself only after verified main
+            // merge. Its name mentions V2 but it originated from main, not V2.
+            // Verify exact live PR head SHA to avoid deleting moved work.
+            const governanceBranch = 'chore/4415-v2-archive-main-guard';
+            const { data: governancePR } = await github.rest.pulls.get({
+              owner, repo, pull_number: 4416,
+            });
+            if (governancePR.merged_at
+                && governancePR.base.ref === 'main'
+                && governancePR.head.ref === governanceBranch
+                && governancePR.head.repo?.full_name === owner + '/' + repo) {
+              try {
+                const guardRef = await github.rest.git.getRef({
+                  owner, repo, ref: 'heads/' + governanceBranch,
+                });
+                if (guardRef.data.object.sha !== governancePR.head.sha) {
+                  throw new Error('Governance branch changed after merge, refusing deletion');
+                }
+                await github.rest.git.deleteRef({ owner, repo, ref: 'heads/' + governanceBranch });
+                core.info('Deleted merged main-only governance PR branch ' + governanceBranch);
+              } catch (error) {
+                if (error.status !== 404) throw error;
+                core.info('Governance branch already deleted');
+              }
+            } else {
+              core.info('Governance PR not confirmed merged to main; branch preserved');
+            }
             core.info('V2 leaf cleanup finished; Foodex_V2 remains at ' + archiveIntegrationSha);
