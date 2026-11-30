@@ -388,11 +388,15 @@ class ArkanAdditiveMaterializerTest extends TestCase
         // If the only valid-source observation disappears, reject stale/native
         // fallback while Arkan authority remains enabled.
         DB::table('arkan_price_observations')->where('source_item_key', '401')->delete();
-        $this->expectException(HttpException::class);
-        $this->expectExceptionCode(409);
-        app(ArkanPriceAuthority::class)->apply(
-            $native, [['store_id' => $storeId, 'product_id' => $productId]], null,
-        );
+        $blocked = false;
+        try {
+            app(ArkanPriceAuthority::class)->apply(
+                $native, [['store_id' => $storeId, 'product_id' => $productId]], null,
+            );
+        } catch (HttpException $exception) {
+            $blocked = $exception->getStatusCode() === 409;
+        }
+        $this->assertTrue($blocked);
     }
 
     public function test_real_arkan_source_execution_remains_locked_before_owner_acceptance(): void
