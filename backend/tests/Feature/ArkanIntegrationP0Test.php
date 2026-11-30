@@ -1,0 +1,172 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Role;
+use App\Models\Setting;
+use App\Models\User;
+use App\Services\Arkan\ArkanIntegrationSettings;
+use Database\Seeders\CoreReferenceSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
+
+class ArkanIntegrationP0Test extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->seed(CoreReferenceSeeder::class);
+    }
+
+    public function test_default_mode_is_native_and_connection_page_is_discoverable(): void
+    {
+        $admin = $this->admin('SUPER_ADMIN');
+
+        $this->actingAs($admin)->get('/admin/settings')
+            ->assertOk()
+            ->assertSee('data-setting="arkan_integration"', false);
+
+        $this->actingAs($admin)->get('/admin/settings/arkan')
+            ->assertOk()
+            ->assertSee('FOODEX native mode')
+            ->assertSee('data-arkan-integration="p0"', false);
+
+        $snapshot = app(ArkanIntegrationSettings::class)->snapshot();
+        $this->assertFalse($snapshot['enabled']);
+        $this->assertFalse($snapshot['customers_enabled']);
+        $this->assertFalse($snapshot['products_enabled']);
+        $this->assertDatabaseMissing('settings', ['key' => ArkanIntegrationSettings::KEY]);
+    }
+
+    public function test_only_super_admin_can_read_change_or_probe_connection(): void
+    {
+        $user = $this->admin('B2B_ADMIN');
+
+        $this->actingAs($user)->get('/admin/settings/arkan')->assertForbidden();
+        $this->actingAs($user)->put('/admin/settings/arkan', $this->connectionInput())->assertForbidden();
+        $this->actingAs($user)->post('/admin/settings/arkan/test', ['environment' => 'local'])->assertForbidden();
+        $this->actingAs($user)->post('/admin/settings/arkan/schema', ['environment' => 'local'])->assertForbidden();
+    }
+
+    public function test_credentials_are_encrypted_and_local_and_production_do_not_overlap(): void
+    {
+        $admin = $this->admin('SUPER_ADMIN');
+
+        $this->actingAs($admin)
+            ->put('/admin/settings/arkan', $this->connectionInput(['password' => 'a-private-sql-password']))
+            ->assertRedirect(route('admin.arkan-integration.index'));
+
+        $setting = Setting::query()->where('key', ArkanIntegrationSettings::KEY)->firstOrFail();
+        $this->assertTrue((bool) $setting->is_secret);
+        $this->assertStringNotContainsString('a-private-sql-password', $setting->value);
+        $this->assertStringContainsString('a-private-sql-password', Crypt::decryptString($setting->value));
+
+        $this->actingAs($admin)
+            ->put('/admin/settings/arkan', $this->connectionInput([
+                'environment' => 'production',
+                'mode' => 'connector_api',
+                'endpoint' => 'https://arkan.example.test/api',
+                'token' => 'prod-private-token',
+                'password' => '',
+            ]))
+            ->assertRedirect(route('admin.arkan-integration.index'));
+
+        $settings = app(ArkanIntegrationSettings::class);
+        $this->assertSame('a-private-sql-password', $settings->connection('local')['password']);
+        $this->assertSame('prod-private-token', $settings->connection('production')['token']);
+        $this->assertFalse($settings->snapshot()['enabled']);
+        $this->assertFalse($settings->snapshot()['products_enabled']);
+
+        $this->actingAs($admin)->get('/admin/settings/arkan')
+            ->assertOk()
+            ->assertDontSee('prod-private-token')
+            ->assertDontSee('a-private-sql-password');
+    }
+
+    public function test_connector_probe_and_whitelisted_schema_are_read_only(): void
+    {
+        Http::fake([
+            'https://arkan.example.test/api/v1/health' => Http::response(['ok' => true, 'database' => 'Foodex']),
+            'https://arkan.example.test/api/v1/schema' => Http::response([
+                'ok' => true,
+                'tables' => [
+                    ['name' => 'wh_Customers', 'columns' => [['name' => 'ID', 'type' => 'int']]],
+                    ['name' => 'secrets', 'columns' => [['name' => 'password', 'type' => 'nvarchar']]],
+                ],
+            ]),
+        ]);
+
+        $admin = $this->admin('SUPER_ADMIN');
+        $this->actingAs($admin)->put('/admin/settings/arkan', $this->connectionInput([
+            'mode' => 'connector_api',
+            'endpoint' => 'https://arkan.example.test/api',
+            'token' => 'test-private-token',
+        ]))->assertRedirect();
+
+        $this->actingAs($admin)->post('/admin/settings/arkan/test', ['environment' => 'local'])
+            ->assertRedirect()
+            ->assertSessionHas('arkan_probe');
+
+        $this->actingAs($admin)->post('/admin/settings/arkan/schema', ['environment' => 'local'])
+            ->assertRedirect()
+            ->assertSessionHas('arkan_schema');
+
+        $this->actingAs($admin)->get('/admin/settings/arkan')
+            ->assertOk()
+            ->assertDontSee('test-private-token');
+
+        $this->assertSame('wh_Customers', session('arkan_schema.0.name'));
+        Http::assertSentCount(3);
+        $this->assertDatabaseMissing('settings', ['key' => 'arkan_import_started']);
+    }
+
+    public function test_invalid_connector_scheme_fails_without_exposing_credential(): void
+    {
+        $admin = $this->admin('SUPER_ADMIN');
+        $this->actingAs($admin)->put('/admin/settings/arkan', $this->connectionInput([
+            'mode' => 'connector_api',
+            'endpoint' => 'http://example.test/api',
+            'token' => 'test-private-token',
+        ]))->assertRedirect();
+
+        $this->actingAs($admin)->post('/admin/settings/arkan/test', ['environment' => 'local'])
+            ->assertSessionHas('arkan_error');
+
+        $this->actingAs($admin)->get('/admin/settings/arkan')->assertDontSee('test-private-token');
+    }
+
+    /** @return array<string,mixed> */
+    private function connectionInput(array $overrides = []): array
+    {
+        return array_merge([
+            'enabled' => 0,
+            'environment' => 'local',
+            'mode' => 'direct_sql',
+            'host' => '127.0.0.1',
+            'port' => 1433,
+            'database' => 'Foodex',
+            'username' => 'readonly',
+            'password' => '',
+            'endpoint' => '',
+            'token' => '',
+        ], $overrides);
+    }
+
+    private function admin(string $role): User
+    {
+        $user = User::query()->create([
+            'name' => 'Arkan P0 Tester',
+            'email' => strtolower($role).'@arkan.example.test',
+            'password' => 'password',
+            'locale' => 'en',
+            'is_active' => true,
+        ]);
+        $user->roles()->attach(Role::query()->where('code', $role)->firstOrFail());
+
+        return $user;
+    }
+}
