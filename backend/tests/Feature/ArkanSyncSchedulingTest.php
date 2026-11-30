@@ -164,11 +164,36 @@ class ArkanSyncSchedulingTest extends TestCase
         // With the separately approved trial toggle, an async backend may
         // queue a job without touching SQL Server in a PHP web request.
         config()->set('queue.default', 'redis');
+        config()->set('queue.connections.redis.retry_after', 360);
         $this->assertSame(1, app(ArkanSyncScheduleService::class)->dispatchDue());
         Queue::assertPushed(ArkanScheduledSyncJob::class, 1);
         $this->assertSame(0, app(ArkanSyncScheduleService::class)->dispatchDue());
         $this->assertDatabaseHas('arkan_sync_schedules', ['domain' => 'customers', 'last_status' => 'queued']);
         $this->assertDatabaseCount('arkan_sync_runs', 0);
+    }
+
+    public function test_scheduled_apply_needs_distinct_authorization_from_read_only_source_preview(): void
+    {
+        $admin = $this->admin('SUPER_ADMIN');
+        $storeId = app(WholesalePrincipal::class)->storeId();
+        app(ArkanSyncScheduleService::class)->save([
+            ...$this->scheduleInput(), 'store_id' => $storeId,
+            'mode' => 'apply', 'enabled' => true, 'interval_minutes' => 1,
+        ], (int) $admin->id);
+        config()->set('arkan.allow_real_source_trials', true);
+        config()->set('queue.default', 'redis');
+        config()->set('queue.connections.redis.retry_after', 360);
+        app(ArkanIntegrationSettings::class)->save([
+            'environment' => 'local', 'mode' => 'direct_sql',
+            'host' => '127.0.0.1', 'port' => 1433,
+            'database' => 'Foodex', 'username' => 'read_only',
+            'enabled' => true, 'customers_enabled' => true,
+        ]);
+
+        Queue::fake();
+        $this->assertSame(0, app(ArkanSyncScheduleService::class)->dispatchDue());
+        Queue::assertNothingPushed();
+        $this->assertDatabaseHas('arkan_sync_schedules', ['domain' => 'customers', 'last_status' => 'configured']);
     }
 
     public function test_queued_schedule_cannot_be_edited_during_ambiguous_delivery(): void

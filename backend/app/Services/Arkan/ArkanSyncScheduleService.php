@@ -87,7 +87,10 @@ final class ArkanSyncScheduleService
     public function dispatchDue(): int
     {
         if (! Schema::hasTable('arkan_sync_schedules') || ! config('arkan.allow_real_source_trials', false)
-            || config('queue.default') !== 'redis') {
+            || config('queue.default') !== 'redis'
+            // Redis retry_after must exceed the job's 250s execution timeout
+            // or the same source job may be delivered twice before it finishes.
+            || (int) config('queue.connections.redis.retry_after', 0) <= 250) {
             return 0;
         }
 
@@ -161,6 +164,8 @@ final class ArkanSyncScheduleService
         return $flag !== null
             && config('arkan.allow_real_source_trials', false)
             && config('queue.default') === 'redis'
+            && (int) config('queue.connections.redis.retry_after', 0) > 250
+            && ($row->mode !== 'apply' || config('arkan.allow_scheduled_apply', false))
             && (bool) $row->enabled
             && $state['enabled']
             && $state['environment'] === $row->environment

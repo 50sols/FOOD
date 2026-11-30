@@ -228,10 +228,13 @@ body{margin:0;background:var(--foodex-background);color:var(--foodex-ink)}
 <section class="arkan-card" aria-labelledby="arkan-schedule-heading">
 <h2 id="arkan-schedule-heading">{{ __('arkan_integration.schedule_title') }}</h2>
 <p>{{ __('arkan_integration.schedule_description') }}</p>
-@if(!config('arkan.allow_real_source_trials', false) || config('queue.default') !== 'redis' || !$state['enabled'])
+@if(!config('arkan.allow_real_source_trials', false) || config('queue.default') !== 'redis' || (int)config('queue.connections.redis.retry_after',0) <= 250 || !$state['enabled'])
 <div class="arkan-notice" role="status">{{ __('arkan_integration.schedule_gate_locked') }}</div>
 @endif
 <p class="arkan-mini">{{ __('arkan_integration.schedule_stock_pending') }}</p>
+@if(!config('arkan.allow_scheduled_apply',false))
+<p class="arkan-mini" role="status">{{ __('arkan_integration.schedule_apply_requires_approval') }}</p>
+@endif
 <form method="post" action="{{ route('admin.arkan-integration.schedules.update') }}" class="arkan-fields" data-mutation-lock>
 @csrf
 @method('PUT')
