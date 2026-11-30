@@ -279,6 +279,33 @@ class ArkanSyncSchedulingTest extends TestCase
         );
     }
 
+    public function test_disabled_super_admin_cannot_trigger_previously_saved_schedule(): void
+    {
+        $admin = $this->admin('SUPER_ADMIN');
+        $storeId = app(WholesalePrincipal::class)->storeId();
+        app(ArkanSyncScheduleService::class)->save([
+            ...$this->scheduleInput(), 'store_id' => $storeId,
+            'enabled' => true,
+        ], (int) $admin->id);
+        config()->set('arkan.allow_real_source_trials', true);
+        config()->set('queue.default', 'redis');
+        config()->set('queue.connections.redis.retry_after', 360);
+        app(ArkanIntegrationSettings::class)->save([
+            'environment' => 'local', 'mode' => 'direct_sql',
+            'host' => '127.0.0.1', 'port' => 1433,
+            'database' => 'Foodex', 'username' => 'read_only',
+            'enabled' => true, 'customers_enabled' => true,
+        ]);
+
+        $admin->forceFill(['is_active' => false])->save();
+        Queue::fake();
+        $this->assertSame(0, app(ArkanSyncScheduleService::class)->dispatchDue());
+        Queue::assertNothingPushed();
+        $this->assertDatabaseHas('arkan_sync_schedules', [
+            'domain' => 'customers', 'last_status' => 'configured',
+        ]);
+    }
+
     public function test_queued_schedule_can_be_stopped_but_not_rescheduled_while_in_flight(): void
     {
         $admin = $this->admin('SUPER_ADMIN');

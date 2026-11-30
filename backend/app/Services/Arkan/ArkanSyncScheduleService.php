@@ -89,10 +89,15 @@ final class ArkanSyncScheduleService
                 return;
             }
 
-            DB::table('arkan_sync_schedules')->insert([
+            // Protect simultaneous first-time submissions with the database
+            // scope constraint, returning a validation conflict instead of 500.
+            $inserted = DB::table('arkan_sync_schedules')->insertOrIgnore([
                 ...$payload, 'environment' => $environment, 'domain' => $domain,
                 'store_id' => $storeId, 'created_at' => now(),
             ]);
+            if ($inserted !== 1) {
+                throw ValidationException::withMessages(['schedule' => __('arkan_integration.schedule_busy')]);
+            }
         }, 3);
     }
 
@@ -218,7 +223,8 @@ final class ArkanSyncScheduleService
             && ($row->mode !== 'apply' || config('arkan.allow_scheduled_apply', false))
             && (bool) $row->enabled
             && $row->updated_by !== null
-            && User::query()->find((int) $row->updated_by)?->hasRole('SUPER_ADMIN') === true
+            && User::query()->where('id', (int) $row->updated_by)
+                ->where('is_active', true)->first()?->hasRole('SUPER_ADMIN') === true
             && $state['enabled']
             && $state['environment'] === $row->environment
             && (bool) ($state[$flag] ?? false)
