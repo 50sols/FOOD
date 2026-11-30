@@ -68,6 +68,7 @@ final class ArkanStockAuthority
             (string) $warehouse->source_key,
             (int) $state['stock_allocation_percent'],
             (string) $currentReserved,
+            expectedProductId: $productId,
         );
 
         // Stale/missing source: fail closed for integrated products, never expose phantom stock.

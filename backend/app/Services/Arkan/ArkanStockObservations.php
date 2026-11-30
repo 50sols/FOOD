@@ -79,11 +79,17 @@ final class ArkanStockObservations
         string $notYetReflectedReservations,
         string $unitIncrement = '1',
         int $maxAgeSeconds = 300,
+        ?int $expectedProductId = null,
     ): array {
-        $latest = DB::table('arkan_stock_observations')
+        $query = DB::table('arkan_stock_observations')
             ->where('source_item_key', $sourceItemKey)
-            ->where('source_warehouse_key', $warehouseKey)
-            ->orderByDesc('id')->first(['source_quantity', 'observed_at']);
+            ->where('source_warehouse_key', $warehouseKey);
+        // The approved product link must also match the stock observation.
+        // A stale/relinked source key cannot expose another product's quantity.
+        if ($expectedProductId !== null) {
+            $query->where('product_id', $expectedProductId);
+        }
+        $latest = $query->orderByDesc('id')->first(['source_quantity', 'observed_at']);
 
         if ($latest === null) {
             return ['saleable' => '0.000', 'allocated' => '0.000', 'stale' => true];

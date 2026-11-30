@@ -54,6 +54,26 @@ class ArkanStockObservationsTest extends TestCase
         $service->append(901, '126', 'wh-3', '100', CarbonImmutable::now()->addMinutes(2));
     }
 
+    public function test_stock_observations_cannot_cross_product_id_for_same_source_key_and_warehouse(): void
+    {
+        $service = app(ArkanStockObservations::class);
+        $now = CarbonImmutable::now();
+        $this->assertTrue($service->append(901, '620', 'wh-canonical', '30', $now));
+        // A mismatched source row exists, but it must never act as product 902.
+        $this->assertTrue($service->append(902, '620', 'wh-canonical', '400', $now->addSecond()));
+
+        $matched = $service->currentAllocation(
+            '620', 'wh-canonical', 75, '0', expectedProductId: 901,
+        );
+        $this->assertSame('22.000', $matched['saleable']);
+
+        $unrelated = $service->currentAllocation(
+            '620', 'wh-canonical', 75, '0', expectedProductId: 903,
+        );
+        $this->assertTrue($unrelated['stale']);
+        $this->assertSame('0.000', $unrelated['saleable']);
+    }
+
     public function test_without_observation_fails_closed(): void
     {
         $result = app(ArkanStockObservations::class)->currentAllocation('999', 'wh-2', 75, '0');
