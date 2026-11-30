@@ -20,6 +20,7 @@ class ArkanStockObservationsTest extends TestCase
         $this->assertTrue($service->append(900, '123', 'wh-1', '1000', $time));
         $this->assertFalse($service->append(900, '123', 'wh-1', '1000', $time));
         $this->assertTrue($service->append(900, '123', 'wh-1', '900', $time));
+        $this->assertFalse($service->append(900, '123', 'wh-1', '1500', $time->subMinute()));
 
         $this->assertSame([1, 2], DB::table('arkan_stock_observations')
             ->orderBy('sequence')->pluck('sequence')->map(static fn ($x): int => (int) $x)->all());
@@ -30,6 +31,19 @@ class ArkanStockObservationsTest extends TestCase
         $available = $service->currentAllocation('123', 'wh-1', 75, '125', '1');
         $this->assertSame('550.000', $available['saleable']);
         $this->assertFalse($available['stale']);
+    }
+
+    public function test_unchanged_stock_receives_a_fresh_immutable_observation_after_ttl_window(): void
+    {
+        $service = app(ArkanStockObservations::class);
+        $staleAt = CarbonImmutable::now()->subMinutes(8);
+
+        $this->assertTrue($service->append(901, '124', 'wh-2', '200', $staleAt));
+        $this->assertTrue($service->currentAllocation('124', 'wh-2', 75, '0')['stale']);
+        $this->assertTrue($service->append(901, '124', 'wh-2', '200', CarbonImmutable::now()));
+        $this->assertFalse($service->currentAllocation('124', 'wh-2', 75, '0')['stale']);
+        $this->assertSame('150.000', $service->currentAllocation('124', 'wh-2', 75, '0')['saleable']);
+        $this->assertSame(2, DB::table('arkan_stock_observations')->where('source_item_key', '124')->count());
     }
 
     public function test_without_observation_fails_closed(): void

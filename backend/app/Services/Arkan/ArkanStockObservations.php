@@ -35,11 +35,22 @@ final class ArkanStockObservations
                 ->where('source_item_key', $sourceItemKey)
                 ->where('source_warehouse_key', $warehouseKey)
                 ->orderByDesc('id')->lockForUpdate()
-                ->first(['sequence', 'source_quantity']);
+                ->first(['sequence', 'source_quantity', 'observed_at']);
 
             $normalized = number_format((float) $quantity, 3, '.', '');
-            if ($last !== null && number_format((float) $last->source_quantity, 3, '.', '') === $normalized) {
-                return false;
+            if ($last !== null) {
+                $previousAt = CarbonImmutable::parse($last->observed_at);
+                // A delayed snapshot must never replace newer stock truth.
+                if ($observedAt->lessThan($previousAt)) {
+                    return false;
+                }
+
+                // Repeated identical polls are deduplicated, but an unchanged source
+                // needs a fresh immutable observation before the 5-minute TTL expires.
+                $unchanged = number_format((float) $last->source_quantity, 3, '.', '') === $normalized;
+                if ($unchanged && $previousAt->diffInSeconds($observedAt) < 240) {
+                    return false;
+                }
             }
 
             DB::table('arkan_stock_observations')->insert([
