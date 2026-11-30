@@ -171,7 +171,7 @@ body{margin:0;background:var(--foodex-background);color:var(--foodex-ink)}
 @else
 <div class="arkan-summary">
 @foreach($latestRuns as $run)
-<div><strong>{{ $run->domain }} · {{ $run->status }}</strong><p>{{ $run->mode }} · {{ $run->created_at }}</p></div>
+<div><strong>{{ __('arkan_integration.domain_names.'.$run->domain) }} · {{ __('arkan_integration.run_status.'.$run->status) }}</strong><p>{{ __('arkan_integration.run_modes.'.$run->mode) }} · {{ $run->created_at }}</p></div>
 @endforeach
 </div>
 @endif
