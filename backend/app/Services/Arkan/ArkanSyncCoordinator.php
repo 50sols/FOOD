@@ -101,8 +101,14 @@ final class ArkanSyncCoordinator
         }
 
         $id = (string) Str::uuid();
+        // A 300-second lock must never silently expire mid-import and let a
+        // second worker mutate the same identities. Stop at a page boundary
+        // with 60 seconds of headroom; full resume orchestration is a separate
+        // acceptance gate, not an excuse to overrun an expired lease.
+        $budget = new ArkanSyncLeaseBudget(hrtime(true) / 1_000_000_000);
         $summary = ['created' => 0, 'linked' => 0, 'skipped' => 0,
-            'conflicts' => 0, 'observations' => 0, 'read' => 0];
+            'conflicts' => 0, 'observations' => 0, 'read' => 0,
+            'last_completed_cursor' => 0];
         try {
             DB::table('arkan_sync_runs')->insert([
                 'id' => $id,
@@ -119,7 +125,13 @@ final class ArkanSyncCoordinator
             $afterId = 0;
             // Bounded batches avoid exhausting cPanel; a checkpointed job is required for large tenants.
             for ($pageIndex = 0; $pageIndex < 1000; $pageIndex++) {
+                if ($budget->exhausted()) {
+                    throw new RuntimeException('Arkan sync exceeded its safe lease budget; reconcile before retry.');
+                }
                 $page = $adapter->page($connection, $table, $afterId, 100);
+                if ($budget->exhausted()) {
+                    throw new RuntimeException('Arkan source page exceeded the safe lease budget.');
+                }
                 $rows = $page['rows'];
                 $summary['read'] += count($rows);
 
@@ -150,6 +162,17 @@ final class ArkanSyncCoordinator
                     throw new RuntimeException('Arkan source cursor did not advance.');
                 }
                 $afterId = $next;
+                $summary['last_completed_cursor'] = $afterId;
+                // Persist a non-secret diagnostic checkpoint after each
+                // successful page, including during preview-only runs. This
+                // is NOT automatic resume or evidence of source reconciliation.
+                DB::table('arkan_sync_runs')->where('id', $id)->update([
+                    'summary' => json_encode($summary, JSON_THROW_ON_ERROR),
+                    'updated_at' => now(),
+                ]);
+                if ($budget->exhausted()) {
+                    throw new RuntimeException('Arkan sync stopped safely before lock expiry; reconcile before retry.');
+                }
             }
 
             throw new RuntimeException('Arkan import reached its bounded page limit; use resumable processing.');
