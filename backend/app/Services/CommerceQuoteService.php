@@ -13,6 +13,7 @@ use App\Models\CartItem;
 use App\Models\Promotion;
 use App\Models\User;
 use App\Services\Arkan\ArkanPriceAuthority;
+use App\Services\Arkan\ArkanStockAuthority;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -566,7 +567,7 @@ final class CommerceQuoteService
             ->where('warehouses.store_id', $storeId)
             ->where('warehouses.is_active', true)
             ->where('inventories.product_id', $productId)
-            ->get(['inventories.quantity', 'inventories.reserved_quantity']);
+            ->get(['inventories.quantity', 'inventories.reserved_quantity', 'inventories.warehouse_id']);
 
         $availableQuantity = $inventoryRows->isEmpty()
             ? null
@@ -576,6 +577,27 @@ final class CommerceQuoteService
                     (float) $row->quantity - (float) $row->reserved_quantity,
                 ),
             );
+
+        // Authoritative quote/checkout must enforce the same Arkan stock cap as
+        // catalog availability. A missing source warehouse/observation is zero,
+        // never an unlimited cart when native stock has no rows.
+        $arkanStock = app(ArkanStockAuthority::class);
+        if ($channel === 'b2b' && $arkanStock->isManaged($productId)) {
+            $warehouseId = app(WholesalePrincipal::class)->warehouseId();
+            $sourceRows = $inventoryRows->where('warehouse_id', $warehouseId);
+            $nativeAvailable = (float) $sourceRows->sum(
+                static fn (object $row): float => max(
+                    0.0,
+                    (float) $row->quantity - (float) $row->reserved_quantity,
+                ),
+            );
+            $nativeReserved = (float) $sourceRows->sum(
+                static fn (object $row): float => (float) $row->reserved_quantity,
+            );
+            $availableQuantity = $arkanStock->availableForWarehouse(
+                $productId, $warehouseId, $nativeAvailable, $nativeReserved,
+            ) ?? 0.0;
+        }
 
         $legacyCustomerId = $customer?->legacy_customer_id === null
             ? null

@@ -11,6 +11,22 @@ final class ArkanStockAuthority
         private readonly ArkanStockObservations $observations,
     ) {}
 
+    /** Only linked products can use Arkan stock as an active runtime authority. */
+    public function isManaged(int $productId): bool
+    {
+        $state = $this->settings->snapshot();
+        if (! config('arkan.allow_runtime_authority', false)
+            || ! $state['enabled'] || ! $state['products_enabled'] || ! $state['stock_authority_enabled']) {
+            return false;
+        }
+
+        return DB::table('arkan_import_links')
+            ->where('source_system', 'foodex_sqlserver')
+            ->where('source_table', 'wh_Items')
+            ->where('target_table', 'products')
+            ->where('target_id', $productId)->exists();
+    }
+
     /**
      * null = native FOODEX is authoritative; float = constrained Arkan saleability.
      * Only applies to previously mapped B2B products and a mapped Arkan source warehouse.
@@ -21,12 +37,11 @@ final class ArkanStockAuthority
         float $nativeAvailable,
         float $currentReserved,
     ): ?float {
-        $state = $this->settings->snapshot();
-        if (! config('arkan.allow_runtime_authority', false)
-            || ! $state['enabled'] || ! $state['products_enabled'] || ! $state['stock_authority_enabled']) {
+        if (! $this->isManaged($productId)) {
             return null;
         }
 
+        $state = $this->settings->snapshot();
         $link = DB::table('arkan_import_links')
             ->where('source_system', 'foodex_sqlserver')
             ->where('source_table', 'wh_Items')

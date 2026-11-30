@@ -14,6 +14,7 @@ use App\Models\OrderStatusHistory;
 use App\Models\Payment;
 use App\Models\StockMovement;
 use App\Models\User;
+use App\Services\Arkan\ArkanStockAuthority;
 use App\Services\AuditLogger;
 use App\Services\B2bAccountLedgerService;
 use App\Services\B2BOrderRoutingCoordinator;
@@ -25,6 +26,7 @@ use App\Services\CustomerDomainResolver;
 use App\Services\DashboardOperationalNotifier;
 use App\Services\InvoiceService;
 use App\Services\MinimumOrderPolicy;
+use App\Services\WholesalePrincipal;
 use App\Services\OrderDeliveryAddressSnapshotService;
 use App\Services\SmartOrderingAttributionService;
 use App\Support\DisplayNumber;
@@ -216,17 +218,27 @@ class CheckoutController extends Controller
                     + (float) $snapshot['quantity'];
             }
             foreach ($requiredByProduct as $productId => $requiredQuantity) {
-                $inventoryRows = DB::table('inventories')
+                $arkanStock = app(ArkanStockAuthority::class);
+                $arkanManaged = $channel === 'b2b' && $arkanStock->isManaged($productId);
+                $sourceWarehouseId = $arkanManaged
+                    ? app(WholesalePrincipal::class)->warehouseId() : null;
+                $inventoryQuery = DB::table('inventories')
                     ->select('inventories.id', 'inventories.quantity', 'inventories.reserved_quantity')
                     ->join('warehouses', 'warehouses.id', '=', 'inventories.warehouse_id')
                     ->where('warehouses.store_id', $storeId)
                     ->where('warehouses.is_active', true)
-                    ->where('inventories.product_id', $productId)
+                    ->where('inventories.product_id', $productId);
+                if ($sourceWarehouseId !== null) {
+                    $inventoryQuery->where('warehouses.id', $sourceWarehouseId);
+                }
+                $inventoryRows = $inventoryQuery
                     ->orderBy('inventories.id')
                     ->lockForUpdate()
                     ->get();
 
                 if ($inventoryRows->isEmpty()) {
+                    abort_if($arkanManaged, 409, 'Arkan-controlled inventory has no native stock baseline.');
+
                     continue;
                 }
 
@@ -242,6 +254,18 @@ class CheckoutController extends Controller
                     409,
                     'A cart item does not have enough stock.',
                 );
+
+                if ($sourceWarehouseId !== null) {
+                    $authoritativeAvailable = $arkanStock->availableForWarehouse(
+                        $productId, $sourceWarehouseId, $available,
+                        (float) $inventoryRows->sum(
+                            static fn (object $row): float => (float) $row->reserved_quantity,
+                        ),
+                    );
+                    abort_if($authoritativeAvailable === null
+                        || $requiredQuantity > $authoritativeAvailable + 0.0001,
+                        409, 'Requested quantity exceeds Arkan-controlled saleable allocation.');
+                }
 
                 $remaining = $requiredQuantity;
                 foreach ($inventoryRows as $inventoryRow) {
