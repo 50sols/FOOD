@@ -24,6 +24,20 @@ body{margin:0;background:var(--foodex-background);color:var(--foodex-ink)}
 .arkan-table{width:100%;border-collapse:collapse}
 .arkan-table th,.arkan-table td{padding:10px;border-bottom:1px solid var(--foodex-border);text-align:start;vertical-align:top}
 .arkan-workspace h2{margin-top:0}
+.arkan-tabs{display:flex;gap:8px;overflow-x:auto;scrollbar-width:thin;padding:4px 0}
+.arkan-tab{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:9px 16px;border:1px solid var(--foodex-border);border-radius:10px;text-decoration:none;white-space:nowrap;color:var(--foodex-ink);font-weight:700}
+.arkan-tab[aria-current="page"]{background:var(--foodex-green);border-color:var(--foodex-green);color:#fff}
+.arkan-mini{color:var(--foodex-muted);font-size:.875rem}
+.arkan-report-controls{display:flex;gap:10px;align-items:end;flex-wrap:wrap}
+.arkan-report-controls label{display:grid;gap:5px;flex:1 1 142px;min-width:130px}
+.arkan-report-controls select,.arkan-report-controls input{width:100%;min-height:44px;padding:8px;border:1px solid var(--foodex-border);border-radius:9px;font:inherit}
+.arkan-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.arkan-kpis div{border:1px solid var(--foodex-border);border-radius:12px;padding:12px}
+.arkan-kpis strong{display:block;font-size:1.35rem}
+.arkan-pager{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding-top:12px}
+.arkan-pager a{color:var(--foodex-green);font-weight:700}
+.arkan-table a{color:var(--foodex-green);font-weight:700}
+@media(max-width:767px){.arkan-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.arkan-report-controls{gap:8px}.arkan-report-controls label{min-width:100%}.arkan-table-wrap{overflow-x:auto}}
 @media(max-width:767px){.arkan-fields,.arkan-summary{grid-template-columns:1fr}.arkan-card{padding:16px}}
 </style>
 </head>
@@ -49,6 +63,12 @@ body{margin:0;background:var(--foodex-background);color:var(--foodex-ink)}
 @if(session('arkan_status'))<div class="foodex-state" role="status">{{ session('arkan_status') }}</div>@endif
 @if(session('arkan_error'))<div class="foodex-state" role="alert">{{ session('arkan_error') }}</div>@endif
 @if($errors->any())<div class="foodex-state" role="alert">{{ $errors->first() }}</div>@endif
+<nav class="arkan-tabs" aria-label="{{ __('arkan_integration.workspace_tabs') }}">
+<a class="arkan-tab" href="{{ route('admin.arkan-integration.index', ['tab' => 'connection']) }}" @if($activeTab==='connection') aria-current="page" @endif>{{ __('arkan_integration.tab_connection') }}</a>
+<a class="arkan-tab" href="{{ route('admin.arkan-integration.index', ['tab' => 'schedules']) }}" @if($activeTab==='schedules') aria-current="page" @endif>{{ __('arkan_integration.tab_schedules') }}</a>
+<a class="arkan-tab" href="{{ route('admin.arkan-integration.index', ['tab' => 'reports']) }}" @if($activeTab==='reports') aria-current="page" @endif>{{ __('arkan_integration.tab_reports') }}</a>
+</nav>
+@if($activeTab==='connection')
 <section class="arkan-card" aria-labelledby="arkan-config-title">
 <h2 id="arkan-config-title">{{ __('arkan_integration.configuration') }}</h2>
 <form action="{{ route('admin.arkan-integration.index') }}" method="get" class="arkan-actions">
@@ -164,18 +184,6 @@ body{margin:0;background:var(--foodex-background);color:var(--foodex-ink)}
 <div role="status">{{ __('arkan_integration.result') }}: {{ session('arkan_sync.run_id') }}</div>
 @endif
 </section>
-<section class="arkan-card" aria-labelledby="arkan-history">
-<h2 id="arkan-history">{{ __('arkan_integration.history') }}</h2>
-@if($latestRuns->isEmpty())
-<p>{{ __('arkan_integration.no_runs') }}</p>
-@else
-<div class="arkan-summary">
-@foreach($latestRuns as $run)
-<div><strong>{{ __('arkan_integration.domain_names.'.$run->domain) }} · {{ __('arkan_integration.run_status.'.$run->status) }}</strong><p>{{ __('arkan_integration.run_modes.'.$run->mode) }} · {{ $run->created_at }}</p></div>
-@endforeach
-</div>
-@endif
-</section>
 <section class="arkan-card" aria-labelledby="arkan-reps-title">
 <h2 id="arkan-reps-title">{{ __('arkan_integration.rep_people') }}</h2>
 @if($representativeRows->isEmpty())
@@ -215,6 +223,193 @@ body{margin:0;background:var(--foodex-background);color:var(--foodex-ink)}
 <div><strong>{{ __('arkan_integration.products') }}</strong><p>{{ __('arkan_integration.future_disabled') }}</p></div>
 </div>
 </section>
+
+@elseif($activeTab==='schedules')
+<section class="arkan-card" aria-labelledby="arkan-schedule-heading">
+<h2 id="arkan-schedule-heading">{{ __('arkan_integration.schedule_title') }}</h2>
+<p>{{ __('arkan_integration.schedule_description') }}</p>
+@if(!config('arkan.allow_real_source_trials', false) || config('queue.default') !== 'redis' || !$state['enabled'])
+<div class="arkan-notice" role="status">{{ __('arkan_integration.schedule_gate_locked') }}</div>
+@endif
+<p class="arkan-mini">{{ __('arkan_integration.schedule_stock_pending') }}</p>
+<form method="post" action="{{ route('admin.arkan-integration.schedules.update') }}" class="arkan-fields" data-mutation-lock>
+@csrf
+@method('PUT')
+<label>{{ __('arkan_integration.environment') }}
+<select name="environment" required>
+@foreach(['local','production'] as $env)
+<option value="{{ $env }}" @selected(old('environment', $selectedSchedule->environment ?? $state['environment']) === $env)>{{ __('arkan_integration.'.$env) }}</option>
+@endforeach
+</select></label>
+<label>{{ __('arkan_integration.select_domain') }}
+<select name="domain" required>
+@foreach(\App\Services\Arkan\ArkanSyncScheduleService::DOMAINS as $domain)
+<option value="{{ $domain }}" @selected(old('domain', $selectedSchedule->domain ?? 'customers') === $domain)>{{ __('arkan_integration.domain_names.'.$domain) }}</option>
+@endforeach
+</select></label>
+<label>{{ __('arkan_integration.select_store') }}
+<select name="store_id" required>
+@foreach($b2bStores as $store)
+<option value="{{ $store->id }}" @selected((int)old('store_id', $selectedSchedule->store_id ?? 0) === (int)$store->id)>{{ $store->name }}</option>
+@endforeach
+</select></label>
+<label>{{ __('arkan_integration.schedule_interval') }}
+<select name="interval_minutes" required>
+@foreach($scheduleOptions as $minutes)
+<option value="{{ $minutes }}" @selected((int)old('interval_minutes', $selectedSchedule->interval_minutes ?? 60) === $minutes)>{{ __('arkan_integration.interval_options.'.$minutes) }}</option>
+@endforeach
+</select></label>
+<label>{{ __('arkan_integration.schedule_mode') }}
+<select name="mode" required>
+@foreach(['preview','apply'] as $mode)
+<option value="{{ $mode }}" @selected(old('mode', $selectedSchedule->mode ?? 'preview') === $mode)>{{ __('arkan_integration.run_modes.'.$mode) }}</option>
+@endforeach
+</select></label>
+<label>{{ __('arkan_integration.select_catalog') }}
+<select name="catalog_id">
+<option value="">{{ __('arkan_integration.schedule_not_required') }}</option>
+@foreach($catalogs as $catalog)
+<option value="{{ $catalog->id }}" @selected((int)old('catalog_id', $selectedSchedule->catalog_id ?? 0) === (int)$catalog->id)>{{ $catalog->name }}</option>
+@endforeach
+</select></label>
+<label>{{ __('arkan_integration.select_unit') }}
+<select name="unit_id">
+<option value="">{{ __('arkan_integration.schedule_not_required') }}</option>
+@foreach($units as $unit)
+<option value="{{ $unit->id }}" @selected((int)old('unit_id', $selectedSchedule->unit_id ?? 0) === (int)$unit->id)>{{ $unit->name }}</option>
+@endforeach
+</select></label>
+<label class="wide"><span><input type="checkbox" name="enabled" value="1" @checked(old('enabled', $selectedSchedule->enabled ?? false))> {{ __('arkan_integration.schedule_enabled') }}</span></label>
+<p class="arkan-mini wide">{{ __('arkan_integration.schedule_mode_notice') }}</p>
+<div class="arkan-actions wide">
+<button class="foodex-primary" type="submit">{{ __('arkan_integration.schedule_save') }}</button>
+@if($selectedSchedule)
+<a class="arkan-tab" href="{{ route('admin.arkan-integration.index', ['tab'=>'schedules']) }}">{{ __('arkan_integration.schedule_new') }}</a>
+@endif
+</div>
+</form>
+</section>
+<section class="arkan-card" aria-labelledby="arkan-schedules-list">
+<h2 id="arkan-schedules-list">{{ __('arkan_integration.schedule_list') }}</h2>
+@if($schedules->isEmpty())
+<p>{{ __('arkan_integration.schedule_empty') }}</p>
+@else
+<div class="arkan-table-wrap">
+<table class="arkan-table" data-pagination-exempt="server-paginated-arkan-schedules">
+<thead><tr>
+<th>{{ __('arkan_integration.select_domain') }}</th>
+<th>{{ __('arkan_integration.environment') }}</th>
+<th>{{ __('arkan_integration.select_store') }}</th>
+<th>{{ __('arkan_integration.schedule_interval') }}</th>
+<th>{{ __('arkan_integration.schedule_mode') }}</th>
+<th>{{ __('arkan_integration.schedule_state') }}</th>
+<th>{{ __('arkan_integration.schedule_next') }}</th>
+<th>{{ __('arkan_integration.schedule_actions') }}</th>
+</tr></thead>
+<tbody>
+@foreach($schedules as $schedule)
+<tr>
+<td>{{ __('arkan_integration.domain_names.'.$schedule->domain) }}</td>
+<td>{{ __('arkan_integration.'.$schedule->environment) }}</td>
+<td>{{ $schedule->store_name }}</td>
+<td>{{ __('arkan_integration.interval_options.'.$schedule->interval_minutes) }}</td>
+<td>{{ __('arkan_integration.run_modes.'.$schedule->mode) }}</td>
+<td>{{ $schedule->enabled ? __('arkan_integration.schedule_active') : __('arkan_integration.schedule_paused') }}
+· {{ __('arkan_integration.schedule_status.'.$schedule->last_status) }}</td>
+<td>{{ $schedule->next_due_at ?? __('arkan_integration.schedule_not_due') }}</td>
+<td><a href="{{ route('admin.arkan-integration.index', ['tab'=>'schedules','edit'=>$schedule->id,'schedule_page'=>$schedules->currentPage()]) }}">{{ __('arkan_integration.schedule_edit') }}</a></td>
+</tr>
+@endforeach
+</tbody></table>
+</div>
+<div class="arkan-pager">
+@if($schedules->onFirstPage())<span>{{ __('arkan_integration.pager_first') }}</span>
+@else<a href="{{ $schedules->previousPageUrl() }}">{{ __('arkan_integration.pager_previous') }}</a>@endif
+<span>{{ $schedules->currentPage() }} / {{ $schedules->lastPage() }}</span>
+@if($schedules->hasMorePages())<a href="{{ $schedules->nextPageUrl() }}">{{ __('arkan_integration.pager_next') }}</a>
+@else<span>{{ __('arkan_integration.pager_last') }}</span>@endif
+</div>
+@endif
+</section>
+@else
+<section class="arkan-card" aria-labelledby="arkan-reports-heading">
+<h2 id="arkan-reports-heading">{{ __('arkan_integration.report_title') }}</h2>
+<p>{{ __('arkan_integration.report_description') }}</p>
+<form method="get" action="{{ route('admin.arkan-integration.index') }}" class="arkan-report-controls">
+<input type="hidden" name="tab" value="reports">
+<label>{{ __('arkan_integration.environment') }}
+<select name="report_environment">
+<option value="">{{ __('arkan_integration.report_all') }}</option>
+@foreach(['local','production'] as $env)
+<option value="{{ $env }}" @selected(request('report_environment')===$env)>{{ __('arkan_integration.'.$env) }}</option>
+@endforeach</select></label>
+<label>{{ __('arkan_integration.select_domain') }}
+<select name="report_domain">
+<option value="">{{ __('arkan_integration.report_all') }}</option>
+@foreach(\App\Services\Arkan\ArkanSyncScheduleService::DOMAINS as $domain)
+<option value="{{ $domain }}" @selected(request('report_domain')===$domain)>{{ __('arkan_integration.domain_names.'.$domain) }}</option>
+@endforeach</select></label>
+<label>{{ __('arkan_integration.report_status') }}
+<select name="report_status">
+<option value="">{{ __('arkan_integration.report_all') }}</option>
+@foreach(['running','completed','failed'] as $status)
+<option value="{{ $status }}" @selected(request('report_status')===$status)>{{ __('arkan_integration.run_status.'.$status) }}</option>
+@endforeach</select></label>
+<label>{{ __('arkan_integration.report_from') }}<input type="date" name="report_from" value="{{ request('report_from') }}"></label>
+<label>{{ __('arkan_integration.report_to') }}<input type="date" name="report_to" value="{{ request('report_to') }}"></label>
+<button class="foodex-primary" type="submit">{{ __('arkan_integration.report_filter') }}</button>
+</form>
+<div class="arkan-kpis" aria-label="{{ __('arkan_integration.report_summary') }}">
+<div><span>{{ __('arkan_integration.report_total') }}</span><strong>{{ $reportCounts->sum() }}</strong></div>
+<div><span>{{ __('arkan_integration.run_status.completed') }}</span><strong>{{ $reportCounts->get('completed', 0) }}</strong></div>
+<div><span>{{ __('arkan_integration.run_status.failed') }}</span><strong>{{ $reportCounts->get('failed', 0) }}</strong></div>
+<div><span>{{ __('arkan_integration.run_status.running') }}</span><strong>{{ $reportCounts->get('running', 0) }}</strong></div>
+</div>
+@if($reportRuns->isEmpty())
+<p>{{ __('arkan_integration.no_runs') }}</p>
+@else
+<div class="arkan-table-wrap">
+<table class="arkan-table" data-pagination-exempt="server-paginated-arkan-sync-report">
+<thead><tr>
+<th>{{ __('arkan_integration.report_start') }}</th>
+<th>{{ __('arkan_integration.select_domain') }}</th>
+<th>{{ __('arkan_integration.environment') }}</th>
+<th>{{ __('arkan_integration.select_store') }}</th>
+<th>{{ __('arkan_integration.schedule_mode') }}</th>
+<th>{{ __('arkan_integration.report_status') }}</th>
+<th>{{ __('arkan_integration.report_records') }}</th>
+<th>{{ __('arkan_integration.report_created') }}</th>
+<th>{{ __('arkan_integration.report_conflicts') }}</th>
+<th>{{ __('arkan_integration.report_finish') }}</th>
+</tr></thead>
+<tbody>
+@foreach($reportRuns as $run)
+@php($totals = json_decode((string)($run->summary ?? '{}'), true) ?: [])
+<tr>
+<td>{{ $run->created_at }}</td>
+<td>{{ __('arkan_integration.domain_names.'.$run->domain) }}</td>
+<td>{{ __('arkan_integration.'.$run->environment) }}</td>
+<td>{{ $run->store_name ?? __('arkan_integration.report_legacy_store') }}</td>
+<td>{{ __('arkan_integration.run_modes.'.$run->mode) }}</td>
+<td>{{ __('arkan_integration.run_status.'.$run->status) }}</td>
+<td>{{ (int)($totals['read'] ?? 0) }}</td>
+<td>{{ (int)($totals['created'] ?? 0) }}</td>
+<td>{{ (int)($totals['conflicts'] ?? 0) }}</td>
+<td>{{ $run->updated_at }}</td>
+</tr>
+@endforeach
+</tbody></table>
+</div>
+<div class="arkan-pager">
+@if($reportRuns->onFirstPage())<span>{{ __('arkan_integration.pager_first') }}</span>
+@else<a href="{{ $reportRuns->previousPageUrl() }}">{{ __('arkan_integration.pager_previous') }}</a>@endif
+<span>{{ $reportRuns->currentPage() }} / {{ $reportRuns->lastPage() }}</span>
+@if($reportRuns->hasMorePages())<a href="{{ $reportRuns->nextPageUrl() }}">{{ __('arkan_integration.pager_next') }}</a>
+@else<span>{{ __('arkan_integration.pager_last') }}</span>@endif
+</div>
+@endif
+</section>
+@endif
 </div>
 </main>
 </div>
