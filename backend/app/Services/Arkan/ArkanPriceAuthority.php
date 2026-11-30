@@ -62,6 +62,9 @@ final class ArkanPriceAuthority
         if ($sourceKeysByProduct === []) {
             return $resolved;
         }
+        if (app(ArkanSourceIdentityGuard::class)->conflictingProductIds($sourceKeysByProduct) !== []) {
+            throw new HttpException(409, 'Arkan product source mapping conflicts with import provenance.');
+        }
 
         $tier = 5;
         if ($priceTierId !== null) {

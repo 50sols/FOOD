@@ -53,6 +53,10 @@ final class ArkanStockAuthority
             return 0.0;
         }
         $sourceKey = (string) $sourceKeys->first();
+        if (app(ArkanSourceIdentityGuard::class)
+            ->conflicts('wh_Items', $sourceKey, 'products', $productId)) {
+            return 0.0;
+        }
 
         // Never infer which Arkan warehouse owns a FOODEX principal warehouse.
         $warehouseSources = DB::table('legacy_import_mappings')

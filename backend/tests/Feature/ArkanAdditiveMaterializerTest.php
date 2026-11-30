@@ -718,6 +718,93 @@ class ArkanAdditiveMaterializerTest extends TestCase
         ));
     }
 
+    public function test_legacy_and_new_arkan_links_disagreeing_on_same_source_key_are_quarantined(): void
+    {
+        $engine = app(ArkanAdditiveMaterializer::class);
+        $engine->apply('customers', [['ID' => 740, 'Name_Ar' => 'First Arkan Buyer']], 1);
+        $engine->apply('customers', [['ID' => 741, 'Name_Ar' => 'Second Arkan Buyer']], 1);
+        $a = (int) DB::table('arkan_import_links')
+            ->where('source_table', 'wh_Customers')->where('source_key', '740')
+            ->where('target_table', 'customers')->value('target_id');
+        $b = (int) DB::table('arkan_import_links')
+            ->where('source_table', 'wh_Customers')->where('source_key', '741')
+            ->where('target_table', 'customers')->value('target_id');
+        $this->assertNotSame($a, $b);
+        DB::table('legacy_import_mappings')->insert([
+            'source_system' => 'foodex_sqlserver', 'source_table' => 'wh_Customers',
+            'source_key' => '740', 'target_table' => 'customers', 'target_id' => $b,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        $result = $engine->apply('customers', [[
+            'ID' => 740, 'Name_Ar' => 'First Arkan Buyer', 'Address' => 'Bad linkage',
+        ]], 1);
+        $this->assertSame(1, $result['conflicts']);
+        $this->assertDatabaseHas('arkan_import_conflicts', [
+            'source_table' => 'wh_Customers', 'source_key' => '740',
+            'reason' => 'inconsistent_historical_source_mapping',
+        ]);
+        $this->assertDatabaseMissing('addresses', ['customer_id' => $a, 'line1' => 'Bad linkage']);
+    }
+
+    public function test_legacy_product_identity_conflict_disables_price_and_stock_authority(): void
+    {
+        $storeId = app(WholesalePrincipal::class)->storeId();
+        $warehouseId = app(WholesalePrincipal::class)->warehouseId();
+        $catalogId = (int) DB::table('catalogs')->insertGetId([
+            'store_id' => $storeId, 'channel' => 'b2b', 'code' => 'QA-SOURCE-LINK-CHECK',
+            'name' => 'Source integrity catalogue', 'is_active' => true,
+            'is_migration_quarantine' => false,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $unitId = (int) DB::table('units')->insertGetId([
+            'code' => 'QA-SOURCE-EACH', 'name' => 'Each',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $engine = app(ArkanAdditiveMaterializer::class);
+        $engine->apply('products', [[
+            'ID' => 744, 'Name_Ar' => 'Arkan Source 744', 'Pkg1Price5' => 15,
+        ]], $storeId, $catalogId, $unitId);
+        $productId = (int) DB::table('products')->where('sku', 'FDX-744')->value('id');
+        $this->assertGreaterThan(0, $productId);
+        DB::table('legacy_import_mappings')->insert([
+            'source_system' => 'foodex_sqlserver', 'source_table' => 'wh_Items',
+            'source_key' => '744', 'target_table' => 'products', 'target_id' => $productId + 300,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        $result = $engine->apply('products', [[
+            'ID' => 744, 'Name_Ar' => 'Arkan Product Changed',
+        ]], $storeId, $catalogId, $unitId);
+        $this->assertSame(1, $result['conflicts']);
+        $this->assertDatabaseHas('arkan_import_conflicts', [
+            'source_table' => 'wh_Items', 'source_key' => '744',
+            'reason' => 'inconsistent_historical_source_mapping',
+        ]);
+
+        config()->set('arkan.allow_runtime_authority', true);
+        app(ArkanIntegrationSettings::class)->save([
+            'environment' => 'local', 'mode' => 'direct_sql',
+            'host' => '127.0.0.1', 'database' => 'Foodex',
+            'port' => 1433, 'username' => 'read_only',
+            'enabled' => true, 'products_enabled' => true,
+            'price_authority_enabled' => true, 'stock_authority_enabled' => true,
+        ]);
+        $blocked = false;
+        try {
+            app(ArkanPriceAuthority::class)->apply(
+                [$storeId.':'.$productId => ['price' => 99]],
+                [['store_id' => $storeId, 'product_id' => $productId]], null,
+            );
+        } catch (HttpException $exception) {
+            $blocked = $exception->getStatusCode() === 409;
+        }
+        $this->assertTrue($blocked);
+        $this->assertSame(0.0, app(ArkanStockAuthority::class)->availableForWarehouse(
+            $productId, $warehouseId, 100, 0,
+        ));
+    }
+
     public function test_real_arkan_source_execution_remains_locked_before_owner_acceptance(): void
     {
         config()->set('arkan.allow_real_source_trials', false);

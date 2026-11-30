@@ -49,6 +49,22 @@ final class ArkanAdditiveMaterializer
         }
 
         $customerId = $this->existingTarget('wh_Customers', $sourceKey, 'customers');
+        foreach (['customers', 'b2b_customers', 'b2b_accounts', 'platform_customers'] as $targetTable) {
+            $targetId = $this->existingTarget('wh_Customers', $sourceKey, $targetTable);
+            if ($targetId !== null && app(ArkanSourceIdentityGuard::class)
+                ->conflicts('wh_Customers', $sourceKey, $targetTable, $targetId)) {
+                $this->conflict('wh_Customers', $sourceKey, 'inconsistent_historical_source_mapping');
+
+                return 'conflicts';
+            }
+        }
+        $addressTarget = $this->existingTarget('wh_Customers.Address', $sourceKey.':primary', 'addresses');
+        if ($addressTarget !== null && app(ArkanSourceIdentityGuard::class)
+            ->conflicts('wh_Customers.Address', $sourceKey.':primary', 'addresses', $addressTarget)) {
+            $this->conflict('wh_Customers', $sourceKey, 'inconsistent_historical_source_mapping');
+
+            return 'conflicts';
+        }
         if ($customerId !== null && $this->claimedByDifferentSource('wh_Customers', $sourceKey, 'customers', $customerId)) {
             $this->conflict('wh_Customers', $sourceKey, 'duplicate_customer_target_identity');
 
@@ -282,6 +298,12 @@ final class ArkanAdditiveMaterializer
         }
 
         $id = $this->existingTarget('wh_Items', $sourceKey, 'products');
+        if ($id !== null && app(ArkanSourceIdentityGuard::class)
+            ->conflicts('wh_Items', $sourceKey, 'products', $id)) {
+            $this->conflict('wh_Items', $sourceKey, 'inconsistent_historical_source_mapping');
+
+            return 'conflicts';
+        }
         if ($id !== null && $this->claimedByDifferentSource('wh_Items', $sourceKey, 'products', $id)) {
             $this->conflict('wh_Items', $sourceKey, 'duplicate_product_target_identity');
 
@@ -494,6 +516,15 @@ final class ArkanAdditiveMaterializer
             return 'skipped';
         }
 
+        foreach (['customers', 'b2b_customers'] as $targetTable) {
+            $targetId = $this->existingTarget('wh_Customers', $sourceKey, $targetTable);
+            if ($targetId !== null && app(ArkanSourceIdentityGuard::class)
+                ->conflicts('wh_Customers', $sourceKey, $targetTable, $targetId)) {
+                $this->conflict('wh_Customers', $sourceKey, 'inconsistent_assignment_source_mapping');
+
+                return 'conflicts';
+            }
+        }
         $b2bId = $this->existingTarget('wh_Customers', $sourceKey, 'b2b_customers');
         if ($b2bId === null || ! DB::table('b2b_customers')->where('id', $b2bId)->exists()) {
             $this->conflict('wh_Customers', $sourceKey, 'unresolved_assignment_customer');
