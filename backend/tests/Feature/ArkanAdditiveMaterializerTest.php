@@ -192,7 +192,7 @@ class ArkanAdditiveMaterializerTest extends TestCase
         ]);
     }
 
-    public function test_existing_native_account_with_foreign_b2b_owner_is_not_reused_without_link(): void
+    public function test_existing_native_account_with_missing_b2b_owner_is_not_reused_without_link(): void
     {
         $engine = app(ArkanAdditiveMaterializer::class);
         $engine->apply('customers', [['ID' => 930, 'Name_Ar' => 'Owner A']], 1);
@@ -201,16 +201,12 @@ class ArkanAdditiveMaterializerTest extends TestCase
         $targetCustomerId = (int) DB::table('arkan_import_links')
             ->where('source_table', 'wh_Customers')->where('source_key', '930')
             ->where('target_table', 'customers')->value('target_id');
-        $otherB2bId = (int) DB::table('arkan_import_links')
-            ->where('source_table', 'wh_Customers')->where('source_key', '931')
-            ->where('target_table', 'b2b_customers')->value('target_id');
-
         // Remove the direct account provenance: only the native existing record
-        // remains, so an incorrect b2b_customer_id must still be quarantined.
+        // remains. A missing B2B owner must be quarantined as well.
         DB::table('arkan_import_links')->where('source_key', '930')
             ->where('target_table', 'b2b_accounts')->delete();
         DB::table('b2b_accounts')->where('customer_id', $targetCustomerId)
-            ->update(['b2b_customer_id' => $otherB2bId]);
+            ->update(['b2b_customer_id' => null]);
 
         $result = $engine->apply('customers', [['ID' => 930, 'Name_Ar' => 'Owner A']], 1);
         $this->assertSame(1, $result['conflicts']);
