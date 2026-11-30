@@ -83,6 +83,10 @@ body{margin:0;background:var(--foodex-background);color:var(--foodex-ink)}
 <label class="wide"><span><input type="checkbox" name="representatives_enabled" value="1" @checked($state['representatives_enabled'])> {{ __('arkan_integration.enable_reps') }}</span></label>
 <label class="wide"><span><input type="checkbox" name="assignments_enabled" value="1" @checked($state['assignments_enabled'])> {{ __('arkan_integration.enable_assignments') }}</span></label>
 <label class="wide">{{ __('arkan_integration.allocation') }}<input name="stock_allocation_percent" type="number" min="0" max="100" required value="{{ $state['stock_allocation_percent'] }}"></label>
+<label class="wide"><span><input type="checkbox" name="price_authority_enabled" value="1" @checked($state['price_authority_enabled'])> {{ __('arkan_integration.price_authority') }}</span></label>
+<label class="wide"><span><input type="checkbox" name="stock_authority_enabled" value="1" @checked($state['stock_authority_enabled'])> {{ __('arkan_integration.stock_authority') }}</span></label>
+<p class="wide">{{ __('arkan_integration.authority_warning') }}</p>
+
 <p class="wide">{{ __('arkan_integration.secret_help') }}</p>
 <div class="arkan-actions wide"><button type="submit" class="foodex-primary">{{ __('arkan_integration.save') }}</button></div>
 </form>

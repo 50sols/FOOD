@@ -83,13 +83,16 @@ final class ArkanIntegrationController extends Controller
             'products_enabled' => ['sometimes', 'boolean'],
             'representatives_enabled' => ['sometimes', 'boolean'],
             'assignments_enabled' => ['sometimes', 'boolean'],
+            'price_authority_enabled' => ['sometimes', 'boolean'],
+            'stock_authority_enabled' => ['sometimes', 'boolean'],
             'stock_allocation_percent' => ['sometimes', 'integer', 'between:0,100'],
         ]);
 
         $before = $this->settings->snapshot();
         // Settings may be preconfigured, but live reads/apply remain separately trial-gated.
         foreach (['enabled', 'customers_enabled', 'products_enabled',
-            'representatives_enabled', 'assignments_enabled'] as $toggle) {
+            'representatives_enabled', 'assignments_enabled',
+            'price_authority_enabled', 'stock_authority_enabled'] as $toggle) {
             $input[$toggle] = $request->boolean($toggle);
         }
         $this->settings->save($input);

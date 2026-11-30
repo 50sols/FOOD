@@ -21,6 +21,8 @@ final class ArkanIntegrationSettings
             'representatives_enabled' => false,
             'assignments_enabled' => false,
             'stock_allocation_percent' => 75,
+            'price_authority_enabled' => false,
+            'stock_authority_enabled' => false,
             'revision' => 0,
             'connections' => [
                 'local' => $this->defaultConnection(),
@@ -64,6 +66,8 @@ final class ArkanIntegrationSettings
             'representatives_enabled' => (bool) $state['representatives_enabled'],
             'assignments_enabled' => (bool) $state['assignments_enabled'],
             'stock_allocation_percent' => (int) $state['stock_allocation_percent'],
+            'price_authority_enabled' => (bool) $state['price_authority_enabled'],
+            'stock_authority_enabled' => (bool) $state['stock_authority_enabled'],
             'revision' => (int) $state['revision'],
             'connection' => [
                 'mode' => $connection['mode'],
@@ -120,6 +124,8 @@ final class ArkanIntegrationSettings
             $state['representatives_enabled'] = (bool) ($input['representatives_enabled'] ?? false);
             $state['assignments_enabled'] = (bool) ($input['assignments_enabled'] ?? false);
             $state['stock_allocation_percent'] = min(100, max(0, (int) ($input['stock_allocation_percent'] ?? 75)));
+            $state['price_authority_enabled'] = (bool) ($input['price_authority_enabled'] ?? false);
+            $state['stock_authority_enabled'] = (bool) ($input['stock_authority_enabled'] ?? false);
             $state['revision']++;
 
             $setting = Setting::query()

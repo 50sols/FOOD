@@ -7,6 +7,10 @@ return [
     'enable_reps' => 'Arkan sales representatives',
     'enable_assignments' => 'Representative customer assignment history',
     'allocation' => 'Stock allocation percentage for later authority (0–100%)',
+    'price_authority' => 'Use Arkan price snapshots for mapped B2B products',
+    'stock_authority' => 'Reserve Arkan stock authority (requires verified warehouse snapshots)',
+    'authority_warning' => 'Never enable price/stock authority until the actual source and reservation reconciliation pass acceptance after P3. OFF always returns to native FOODEX.',
+
     'sync' => 'Read-only preview / append-only apply',
     'sync_unavailable' => 'Sync is not available or safe in the current environment. Real-source trials stay blocked until P3 is coded and accepted.',
     'run_preview' => 'Preview source',
