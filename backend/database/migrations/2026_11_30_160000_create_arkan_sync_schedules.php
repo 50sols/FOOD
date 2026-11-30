@@ -17,6 +17,7 @@ return new class extends Migration
             $table->unsignedBigInteger('unit_id')->nullable();
             $table->string('mode', 12)->default('preview');
             $table->unsignedInteger('interval_minutes')->default(60);
+            $table->timestamp('first_run_at')->nullable();
             $table->boolean('enabled')->default(false);
             $table->timestamp('next_due_at')->nullable();
             $table->timestamp('last_queued_at')->nullable();

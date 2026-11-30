@@ -39,6 +39,13 @@ final class ArkanSyncScheduleService
             throw ValidationException::withMessages(['store_id' => __('arkan_integration.schedule_invalid_store')]);
         }
 
+        $firstRunAt = ! empty($input['first_run_at'])
+            ? CarbonImmutable::parse((string) $input['first_run_at'], 'Asia/Kuwait')->utc()
+            : null;
+        if ($firstRunAt !== null && $firstRunAt->lessThan(CarbonImmutable::now('UTC')->subMinute())) {
+            throw ValidationException::withMessages(['first_run_at' => __('arkan_integration.schedule_start_past')]);
+        }
+
         $catalogId = $domain === 'products' ? (int) ($input['catalog_id'] ?? 0) : null;
         $unitId = $domain === 'products' ? (int) ($input['unit_id'] ?? 0) : null;
         if ($domain === 'products') {
@@ -50,7 +57,7 @@ final class ArkanSyncScheduleService
             }
         }
 
-        DB::transaction(function () use ($input, $environment, $domain, $storeId, $interval, $catalogId, $unitId, $actorId): void {
+        DB::transaction(function () use ($input, $environment, $domain, $storeId, $interval, $catalogId, $unitId, $actorId, $firstRunAt): void {
             $existing = DB::table('arkan_sync_schedules')
                 ->where('environment', $environment)->where('domain', $domain)
                 ->where('store_id', $storeId)->lockForUpdate()->first();
@@ -65,8 +72,9 @@ final class ArkanSyncScheduleService
                 'unit_id' => $unitId,
                 'mode' => (string) $input['mode'],
                 'interval_minutes' => $interval,
+                'first_run_at' => $firstRunAt,
                 'enabled' => (bool) ($input['enabled'] ?? false),
-                'next_due_at' => ! empty($input['enabled']) ? now() : null,
+                'next_due_at' => ! empty($input['enabled']) ? ($firstRunAt ?? now()) : null,
                 // Emergency OFF invalidates queued tokens immediately; a running
                 // coordinator checks this token before each source page.
                 'last_status' => $busy ? 'paused' : 'configured',
@@ -173,6 +181,24 @@ final class ArkanSyncScheduleService
                 'next_due_at' => null,
                 'updated_at' => now(),
             ]);
+    }
+
+    /**
+     * Keep the configured starting-time anchor; missed slots are skipped,
+     * not replayed after an outage or a long-running source read.
+     */
+    public static function nextDueAt(?string $firstRunAt, int $minutes, ?CarbonImmutable $now = null): CarbonImmutable
+    {
+        $now ??= CarbonImmutable::now('UTC');
+        $anchor = $firstRunAt === null ? $now : CarbonImmutable::parse($firstRunAt, 'UTC');
+        if ($anchor->greaterThan($now)) {
+            return $anchor;
+        }
+
+        $period = max(1, $minutes) * 60;
+        $steps = intdiv(max(0, $now->getTimestamp() - $anchor->getTimestamp()), $period) + 1;
+
+        return $anchor->addSeconds($steps * $period);
     }
 
     /** @param array<string,mixed> $state */

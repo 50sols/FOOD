@@ -78,9 +78,11 @@ final class ArkanScheduledSyncJob implements ShouldQueue
                 ->update([
                     'last_status' => $status, 'last_error_code' => $errorCode,
                     'last_run_id' => $runId, 'last_finished_at' => now(),
-                    'next_due_at' => now()->addMinutes($status === 'completed'
-                        ? (int) $schedule->interval_minutes
-                        : max(5, (int) $schedule->interval_minutes)),
+                    'next_due_at' => $status === 'completed'
+                        ? ArkanSyncScheduleService::nextDueAt(
+                            $schedule->first_run_at, (int) $schedule->interval_minutes,
+                        )
+                        : now()->addMinutes(max(5, (int) $schedule->interval_minutes)),
                     'updated_at' => now(),
                 ]);
         }

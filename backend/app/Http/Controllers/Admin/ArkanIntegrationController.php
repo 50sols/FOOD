@@ -9,6 +9,7 @@ use App\Services\Arkan\ArkanSourceFactory;
 use App\Services\Arkan\ArkanSyncScheduleService;
 use App\Services\Arkan\ArkanSyncCoordinator;
 use App\Services\AuditLogger;
+use Carbon\CarbonImmutable;
 use App\Support\AdminNavigation;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
@@ -51,6 +52,7 @@ final class ArkanIntegrationController extends Controller
             ->select('arkan_sync_runs.*', 'stores.name as store_name');
         $filters = $request->validate([
             'report_environment' => ['nullable', 'in:local,production'],
+            'report_store' => ['nullable', 'integer', 'min:1'],
             'report_domain' => ['nullable', Rule::in(ArkanSyncScheduleService::DOMAINS)],
             'report_status' => ['nullable', 'in:running,completed,failed'],
             'report_from' => ['nullable', 'date_format:Y-m-d'],
@@ -59,6 +61,9 @@ final class ArkanIntegrationController extends Controller
         if (! empty($filters['report_environment'])) {
             $runQuery->where('arkan_sync_runs.environment', $filters['report_environment']);
         }
+        if (! empty($filters['report_store'])) {
+            $runQuery->where('arkan_sync_runs.store_id', (int) $filters['report_store']);
+        }
         if (! empty($filters['report_domain'])) {
             $runQuery->where('arkan_sync_runs.domain', $filters['report_domain']);
         }
@@ -66,10 +71,12 @@ final class ArkanIntegrationController extends Controller
             $runQuery->where('arkan_sync_runs.status', $filters['report_status']);
         }
         if (! empty($filters['report_from'])) {
-            $runQuery->whereDate('arkan_sync_runs.created_at', '>=', $filters['report_from']);
+            $runQuery->where('arkan_sync_runs.created_at', '>=',
+                CarbonImmutable::parse($filters['report_from'].' 00:00:00', 'Asia/Kuwait')->utc());
         }
         if (! empty($filters['report_to'])) {
-            $runQuery->whereDate('arkan_sync_runs.created_at', '<=', $filters['report_to']);
+            $runQuery->where('arkan_sync_runs.created_at', '<=',
+                CarbonImmutable::parse($filters['report_to'].' 23:59:59', 'Asia/Kuwait')->utc());
         }
 
         $reportCounts = (clone $runQuery)->select('arkan_sync_runs.status')
@@ -167,6 +174,7 @@ final class ArkanIntegrationController extends Controller
             'unit_id' => ['nullable', 'integer', 'min:1'],
             'mode' => ['required', 'in:preview,apply'],
             'interval_minutes' => ['required', 'integer', Rule::in(ArkanSyncScheduleService::INTERVALS)],
+            'first_run_at' => ['nullable', 'date_format:Y-m-d\\TH:i'],
             'enabled' => ['sometimes', 'boolean'],
         ]);
         $input['enabled'] = $request->boolean('enabled');
