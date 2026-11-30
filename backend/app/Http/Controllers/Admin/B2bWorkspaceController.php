@@ -608,6 +608,9 @@ class B2bWorkspaceController extends Controller
         abort_unless($storeId === $this->principal->storeId(), 404);
         $warehouseId = $this->principal->warehouseId();
         $this->operationalScope->assertStore($actor, $storeId, 'catalog.edit', 'b2b');
+        $arkanGuard = app(\App\Services\Arkan\ArkanManagedProductGuard::class);
+        $arkanGuard->assertPriceEditable((int) $product->id);
+        $arkanGuard->assertQuantityEditable((int) $product->id);
 
         $data = $request->validate([
             'category_id' => ['nullable', 'integer', 'exists:categories,id'],
@@ -720,6 +723,8 @@ class B2bWorkspaceController extends Controller
         $warehouseId = $this->principal->warehouseId();
         $this->operationalScope->assertStore($actor, $storeId, 'inventory.manage', 'b2b');
         $this->operationalScope->assertProductOwnedByStore((int) $data['product_id'], $storeId);
+        app(\App\Services\Arkan\ArkanManagedProductGuard::class)
+            ->assertQuantityEditable((int) $data['product_id']);
 
         DB::transaction(function () use ($warehouseId, $data): void {
             $inventory = DB::table('inventories')
@@ -766,11 +771,13 @@ class B2bWorkspaceController extends Controller
         $row = DB::table('inventories')
             ->join('warehouses', 'warehouses.id', '=', 'inventories.warehouse_id')
             ->where('inventories.id', $inventory)
-            ->first(['inventories.id', 'warehouses.store_id']);
+            ->first(['inventories.id', 'inventories.product_id', 'warehouses.store_id']);
         abort_unless($row !== null && $row->store_id !== null, 404);
         $storeId = (int) $row->store_id;
         abort_unless($storeId === $this->principal->storeId(), 404);
         $this->operationalScope->assertStore($actor, $storeId, 'inventory.adjust', 'b2b');
+        app(\App\Services\Arkan\ArkanManagedProductGuard::class)
+            ->assertQuantityEditable((int) $row->product_id);
 
         DB::transaction(function () use ($inventory, $data, $actor, $storeId): void {
             $locked = Inventory::query()->lockForUpdate()->findOrFail($inventory);

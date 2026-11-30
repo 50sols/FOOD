@@ -871,6 +871,13 @@ final class CatalogManagementController extends Controller
 
         $storeId = (int) $owner->store_id;
         $channel = strtolower((string) $owner->channel);
+        $arkanGuard = app(\App\Services\Arkan\ArkanManagedProductGuard::class);
+        if ($field === 'price') {
+            $arkanGuard->assertPriceEditable($product);
+        }
+        if ($field === 'stock_quantity') {
+            $arkanGuard->assertQuantityEditable($product);
+        }
         $before = [];
         $after = [];
         $auditContext = ['field' => $field, 'store_id' => $storeId];
@@ -1062,6 +1069,7 @@ final class CatalogManagementController extends Controller
     {
         $owner = $this->productOwner($product);
         $this->authorizeCatalogAction($request, 'catalog.manage', (int) $owner->store_id, (string) $owner->channel);
+        app(\App\Services\Arkan\ArkanManagedProductGuard::class)->assertPriceEditable($product);
 
         $data = $request->validate([
             'price' => ['nullable', 'numeric', 'min:0'],
