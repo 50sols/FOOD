@@ -69,12 +69,20 @@ jobs:
         shell: bash
         env:
           PR_HEAD_REF: ${{ github.head_ref }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
           ARCHIVED_V2_SHA: 09c698c54b7130a9d96c1e38cd4c487df7ff227c
         run: |
           set -euo pipefail
           # Owner order #2503 (2026-11-30): V2 is archived, never promoted.
           normalized_head="${PR_HEAD_REF,,}"
           case "$normalized_head" in
+            chore/4415-v2-archive-main-guard)
+              # The ONLY permitted name exception is THIS main-only safety PR.
+              if [[ "$PR_NUMBER" != "4416" ]]; then
+                echo "::error::V2-named main PR not allowed"
+                exit 1
+              fi
+              ;;
             foodex_v2|v2/*|*v2-*)
               echo "::error::Archived FOODEX V2 source branches are forbidden as main PR heads"
               exit 1
