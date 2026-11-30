@@ -900,6 +900,34 @@ class AdminCatalogManagementTest extends TestCase
             ->put(route('admin.catalog.products.carton', $productId), [
                 'bag_price' => 1.25, 'bags_per_carton' => 1,
             ])->assertSessionHasErrors('bags_per_carton');
+
+        // The Arkan price authority must guard the carton editor too.
+        $this->mock(\App\Services\Arkan\ArkanManagedProductGuard::class, function (\Mockery\MockInterface $guard) use ($productId): void {
+            $guard->shouldReceive('assertPriceEditable')->once()->with($productId)
+                ->andThrow(\Illuminate\Validation\ValidationException::withMessages([
+                    'price' => ['Arkan price authority active.'],
+                ]));
+        });
+        $this->actingAs($owner)->put(route('admin.catalog.products.carton', $productId), [
+            'bag_price' => 99, 'bags_per_carton' => 25,
+        ])->assertSessionHasErrors('price');
+        $this->assertDatabaseHas('store_products', [
+            'store_id' => $storeId, 'product_id' => $productId, 'price' => 1.25,
+        ]);
+
+        $this->mock(\App\Services\Arkan\ArkanManagedProductGuard::class, function (\Mockery\MockInterface $guard) use ($productId): void {
+            $guard->shouldReceive('assertPriceEditable')->once()->with($productId);
+            $guard->shouldReceive('assertQuantityEditable')->once()->with($productId)
+                ->andThrow(\Illuminate\Validation\ValidationException::withMessages([
+                    'quantity' => ['Arkan stock authority active.'],
+                ]));
+        });
+        $this->actingAs($owner)->put(route('admin.catalog.products.carton', $productId), [
+            'bag_price' => 99, 'bags_per_carton' => 25,
+        ])->assertSessionHasErrors('quantity');
+        $this->assertDatabaseHas('product_selling_units', [
+            'product_id' => $productId, 'code' => 'CARTON', 'conversion_factor' => 12,
+        ]);
     }
 
     private function superAdmin(string $locale): User

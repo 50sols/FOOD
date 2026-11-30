@@ -100,6 +100,48 @@ class AuthoritativePricingQuoteTest extends TestCase
         ])->assertNotFound();
     }
 
+    public function test_arkan_b2b_price_authority_overrides_imported_unit_fixed_price_and_off_restores_native(): void
+    {
+        $user = $this->platformCustomer('arkan-unit-pricing@example.test');
+        $productId = $this->wholesaleProduct;
+        DB::table('product_selling_units')->insert([
+            'product_id' => $productId, 'unit_id' => null, 'code' => 'PKG1',
+            'name' => 'Bag', 'conversion_factor' => 1, 'price' => 999,
+            'is_base' => true, 'is_active' => true,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('arkan_import_links')->insert([
+            'source_system' => 'foodex_sqlserver', 'source_table' => 'wh_Items',
+            'source_key' => 'SYNTHETIC-QUOTE', 'target_table' => 'products',
+            'target_id' => $productId, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('arkan_price_observations')->insert([
+            'product_id' => $productId, 'source_item_key' => 'SYNTHETIC-QUOTE',
+            'package_number' => 1, 'tier_number' => 5, 'source_price' => 14.25,
+            'sequence' => 1, 'observed_at' => now(), 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        config()->set('arkan.allow_runtime_authority', true);
+        $settings = app(\App\Services\Arkan\ArkanIntegrationSettings::class);
+        $profile = [
+            'environment' => 'local', 'mode' => 'direct_sql', 'host' => '127.0.0.1',
+            'database' => 'Foodex', 'port' => 1433, 'username' => 'read_only', 'endpoint' => '',
+            'enabled' => true, 'products_enabled' => true, 'price_authority_enabled' => true,
+        ];
+        $settings->save($profile);
+        Sanctum::actingAs($user);
+
+        $this->postJson('/api/v1/cart/items', [
+            'store_id' => $this->wholesale, 'product_id' => $productId,
+            'quantity' => 1, 'selling_unit_code' => 'PKG1',
+        ])->assertCreated();
+        $this->postJson('/api/v1/quote', ['store_id' => $this->wholesale])
+            ->assertOk()->assertJsonPath('data.items.0.unit_price', 14.25);
+
+        $settings->save([...$profile, 'enabled' => false]);
+        $this->postJson('/api/v1/quote', ['store_id' => $this->wholesale])
+            ->assertOk()->assertJsonPath('data.items.0.unit_price', 999);
+    }
+
     public function test_wholesale_quote_uses_assigned_tier_moq_increment_and_pack_rules(): void
     {
         $user = $this->platformCustomer('wholesale-pricing@example.test');
