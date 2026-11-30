@@ -837,7 +837,6 @@ class AdminCatalogManagementTest extends TestCase
         $this->actingAs($user)->get('/admin/catalog')->assertForbidden();
     }
 
-
     public function test_native_product_carton_configuration_uses_bag_price_and_product_scope(): void
     {
         $owner = $this->superAdmin('en');
