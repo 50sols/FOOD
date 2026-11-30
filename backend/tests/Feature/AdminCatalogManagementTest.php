@@ -876,7 +876,25 @@ class AdminCatalogManagementTest extends TestCase
             'product_id' => $productId, 'break_pack_policy' => 'mixed',
         ]);
         $this->actingAs($owner)->get('/admin/catalog?tab=products')
-            ->assertOk()->assertSee('Bag and carton selling');
+            ->assertOk()->assertSee('Bag and carton selling')
+            ->assertSee('Allow cartons and loose bags');
+
+        $this->actingAs($owner)
+            ->put(route('admin.catalog.products.carton', $productId), [
+                'bag_price' => 1.25, 'bags_per_carton' => 12,
+                'break_pack_policy' => 'full-pack-only',
+            ])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('product_commercial_policies', [
+            'product_id' => $productId, 'break_pack_policy' => 'full-pack-only',
+        ]);
+        $this->actingAs($owner)->get('/admin/catalog?tab=products')
+            ->assertOk()->assertSee('Full cartons only');
+
+        $this->actingAs($owner)
+            ->put(route('admin.catalog.products.carton', $productId), [
+                'bag_price' => 1.25, 'bags_per_carton' => 12,
+                'break_pack_policy' => 'invalid-policy',
+            ])->assertSessionHasErrors('break_pack_policy');
 
         $this->actingAs($owner)
             ->put(route('admin.catalog.products.carton', $productId), [
