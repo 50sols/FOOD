@@ -51,6 +51,20 @@ final class OrderInventoryReservationService
                 ),
             );
 
+            if (strtolower((string) $order->channel) === 'b2b') {
+                $arkanAvailable = app(\App\Services\Arkan\ArkanStockAuthority::class)->availableForWarehouse(
+                    (int) $item['product_id'],
+                    (int) $order->warehouse_id,
+                    $available,
+                    (float) $inventoryRows->sum(
+                        static fn (object $row): float => (float) $row->reserved_quantity,
+                    ),
+                );
+                if ($arkanAvailable !== null) {
+                    $available = min($available, $arkanAvailable);
+                }
+            }
+
             if ($item['quantity'] > $available) {
                 throw new HttpException(409, 'A selected product does not have enough stock.');
             }

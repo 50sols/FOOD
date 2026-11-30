@@ -1,0 +1,60 @@
+<?php
+
+namespace App\Services\Arkan;
+
+use Illuminate\Support\Facades\DB;
+
+final class ArkanStockAuthority
+{
+    public function __construct(
+        private readonly ArkanIntegrationSettings $settings,
+        private readonly ArkanStockObservations $observations,
+    ) {}
+
+    /**
+     * null = native FOODEX is authoritative; float = constrained Arkan saleability.
+     * Only applies to previously mapped B2B products and a mapped Arkan source warehouse.
+     */
+    public function availableForWarehouse(
+        int $productId,
+        int $warehouseId,
+        float $nativeAvailable,
+        float $currentReserved,
+    ): ?float {
+        $state = $this->settings->snapshot();
+        if (! $state['enabled'] || ! $state['products_enabled'] || ! $state['stock_authority_enabled']) {
+            return null;
+        }
+
+        $link = DB::table('arkan_import_links')
+            ->where('source_system', 'foodex_sqlserver')
+            ->where('source_table', 'wh_Items')
+            ->where('target_table', 'products')
+            ->where('target_id', $productId)
+            ->first(['source_key']);
+        if ($link === null) {
+            return null;
+        }
+
+        // Never infer which Arkan warehouse owns a FOODEX principal warehouse.
+        $warehouse = DB::table('legacy_import_mappings')
+            ->where('source_system', 'foodex_sqlserver')
+            ->where('source_table', 'wh_Stores')
+            ->where('target_table', 'warehouses')
+            ->where('target_id', $warehouseId)
+            ->first(['source_key']);
+        if ($warehouse === null) {
+            return 0.0;
+        }
+
+        $current = $this->observations->currentAllocation(
+            (string) $link->source_key,
+            (string) $warehouse->source_key,
+            (int) $state['stock_allocation_percent'],
+            (string) $currentReserved,
+        );
+
+        // Stale/missing source: fail closed for integrated products, never expose phantom stock.
+        return max(0.0, min($nativeAvailable, (float) $current['saleable']));
+    }
+}

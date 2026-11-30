@@ -41,6 +41,18 @@ final class ProductAvailabilityService
                     (float) $row->quantity - (float) $row->reserved_quantity,
                 ),
             ), 3);
+        if ($isWholesale && $available !== null && $rows->isNotEmpty()) {
+            $stock = app(\App\Services\Arkan\ArkanStockAuthority::class)->availableForWarehouse(
+                $productId,
+                $this->principal->warehouseId(),
+                $available,
+                (float) $rows->sum(static fn (object $row): float => (float) $row->reserved_quantity),
+            );
+            if ($stock !== null) {
+                $available = round(min($available, $stock), 3);
+            }
+        }
+
         $isAvailable = $available === null || $available > 0;
 
         return [
