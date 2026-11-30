@@ -64,7 +64,10 @@ class ArkanIntegrationP0Test extends TestCase
         $setting = Setting::query()->where('key', ArkanIntegrationSettings::KEY)->firstOrFail();
         $this->assertTrue((bool) $setting->is_secret);
         $this->assertStringNotContainsString('a-private-sql-password', $setting->value);
-        $this->assertStringContainsString('a-private-sql-password', Crypt::decryptString($setting->value));
+        // A MySQL JSON column must receive a valid JSON-encoded ciphertext string.
+        $ciphertext = json_decode($setting->value, true, 512, JSON_THROW_ON_ERROR);
+        $this->assertIsString($ciphertext);
+        $this->assertStringContainsString('a-private-sql-password', Crypt::decryptString($ciphertext));
 
         $this->actingAs($admin)
             ->put('/admin/settings/arkan', $this->connectionInput([

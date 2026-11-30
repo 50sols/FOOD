@@ -150,8 +150,11 @@ final class ArkanIntegrationSettings
                     $setting = new Setting(['store_id' => null, 'key' => self::KEY]);
                 }
 
+                // settings.value is a native MySQL JSON column. The ciphertext
+                // must be encoded as a JSON string, never stored as raw base64.
+                $ciphertext = Crypt::encryptString(json_encode($state, JSON_THROW_ON_ERROR));
                 $setting->forceFill([
-                    'value' => Crypt::encryptString(json_encode($state, JSON_THROW_ON_ERROR)),
+                    'value' => json_encode($ciphertext, JSON_THROW_ON_ERROR),
                     'is_secret' => true,
                 ])->save();
             }, 3);
@@ -172,7 +175,12 @@ final class ArkanIntegrationSettings
             throw new RuntimeException('Arkan settings cannot be decrypted.');
         }
 
-        $decoded = json_decode(Crypt::decryptString($row->value), true, 512, JSON_THROW_ON_ERROR);
+        $ciphertext = json_decode($row->value, true);
+        if (! is_string($ciphertext)) {
+            // Backward-compatible with legacy raw ciphertext written on SQLite.
+            $ciphertext = $row->value;
+        }
+        $decoded = json_decode(Crypt::decryptString($ciphertext), true, 512, JSON_THROW_ON_ERROR);
 
         if (! is_array($decoded)) {
             throw new RuntimeException('Arkan settings are invalid.');
