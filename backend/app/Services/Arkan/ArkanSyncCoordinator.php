@@ -30,6 +30,8 @@ final class ArkanSyncCoordinator
         ?int $catalogId = null,
         ?int $unitId = null,
         ?int $actorId = null,
+        ?int $scheduleId = null,
+        ?string $dispatchToken = null,
     ): array {
         $table = match ($domain) {
             'customers', 'assignments' => 'wh_Customers',
@@ -41,6 +43,10 @@ final class ArkanSyncCoordinator
         if (! in_array($environment, ['local', 'production'], true)
             || ! in_array($mode, ['preview', 'apply'], true)) {
             throw new RuntimeException('Unsupported Arkan sync mode or environment.');
+        }
+
+        if ($scheduleId !== null) {
+            $this->assertScheduleActive($scheduleId, $dispatchToken);
         }
 
         // No real source experimentation until P3 has been programmed and an operator gate is opened.
@@ -118,6 +124,8 @@ final class ArkanSyncCoordinator
                 'status' => 'running',
                 'source_identity' => 'foodex_sqlserver:Foodex',
                 'actor_id' => $actorId,
+                'store_id' => $storeId,
+                'schedule_id' => $scheduleId,
                 'created_at' => now(),
                 'updated_at' => now(),
             ]);
@@ -125,6 +133,9 @@ final class ArkanSyncCoordinator
             $afterId = 0;
             // Bounded batches avoid exhausting cPanel; a checkpointed job is required for large tenants.
             for ($pageIndex = 0; $pageIndex < 1000; $pageIndex++) {
+                if ($scheduleId !== null) {
+                    $this->assertScheduleActive($scheduleId, $dispatchToken);
+                }
                 if ($budget->exhausted()) {
                     throw new RuntimeException('Arkan sync exceeded its safe lease budget; reconcile before retry.');
                 }
@@ -136,6 +147,9 @@ final class ArkanSyncCoordinator
                 $summary['read'] += count($rows);
 
                 if ($mode === 'apply') {
+                    if ($scheduleId !== null) {
+                        $this->assertScheduleActive($scheduleId, $dispatchToken);
+                    }
                     if ($this->settings->snapshot()['revision'] !== $snapshot['revision']
                         || ! $this->settings->snapshot()['enabled']) {
                         throw new RuntimeException('Arkan configuration changed; stopped safely.');
@@ -186,6 +200,15 @@ final class ArkanSyncCoordinator
             throw new RuntimeException('Arkan import halted; review diagnostics and retry only after reconciliation.', 0, $exception);
         } finally {
             $lock->release();
+        }
+    }
+
+    private function assertScheduleActive(int $scheduleId, ?string $dispatchToken): void
+    {
+        if ($dispatchToken === null || ! DB::table('arkan_sync_schedules')
+            ->where('id', $scheduleId)->where('dispatch_token', $dispatchToken)
+            ->where('enabled', true)->where('last_status', 'running')->exists()) {
+            throw new RuntimeException('Arkan schedule changed or was disabled; import stopped.');
         }
     }
 }

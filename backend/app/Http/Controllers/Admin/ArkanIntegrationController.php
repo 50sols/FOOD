@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Services\Arkan\ArkanIntegrationSettings;
 use App\Services\Arkan\ArkanSourceFactory;
+use App\Services\Arkan\ArkanSyncScheduleService;
 use App\Services\Arkan\ArkanSyncCoordinator;
 use App\Services\AuditLogger;
 use App\Support\AdminNavigation;
@@ -14,6 +15,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Throwable;
 
 final class ArkanIntegrationController extends Controller
@@ -24,14 +26,63 @@ final class ArkanIntegrationController extends Controller
         private readonly AdminNavigation $navigation,
         private readonly AuditLogger $audit,
         private readonly ArkanSyncCoordinator $coordinator,
+        private readonly ArkanSyncScheduleService $schedules,
     ) {}
 
     public function index(Request $request): View
     {
         $user = $this->authorizeSuperAdmin($request);
         App::setLocale(in_array($user->locale, ['ar', 'en'], true) ? $user->locale : 'ar');
+        $activeTab = in_array($request->query('tab'), ['schedules', 'reports'], true)
+            ? $request->query('tab') : 'connection';
+
+        $schedules = DB::table('arkan_sync_schedules')
+            ->join('stores', 'stores.id', '=', 'arkan_sync_schedules.store_id')
+            ->select('arkan_sync_schedules.*', 'stores.name as store_name')
+            ->orderBy('environment')->orderBy('domain')->orderBy('store_name')->get();
+        $selectedSchedule = $schedules->first(
+            static fn (object $schedule): bool => (int) $schedule->id === (int) $request->query('edit', 0),
+        );
+
+        $runQuery = DB::table('arkan_sync_runs')
+            ->leftJoin('stores', 'stores.id', '=', 'arkan_sync_runs.store_id')
+            ->select('arkan_sync_runs.*', 'stores.name as store_name');
+        $filters = $request->validate([
+            'report_environment' => ['nullable', 'in:local,production'],
+            'report_domain' => ['nullable', Rule::in(ArkanSyncScheduleService::DOMAINS)],
+            'report_status' => ['nullable', 'in:running,completed,failed'],
+            'report_from' => ['nullable', 'date_format:Y-m-d'],
+            'report_to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:report_from'],
+        ]);
+        if (! empty($filters['report_environment'])) {
+            $runQuery->where('arkan_sync_runs.environment', $filters['report_environment']);
+        }
+        if (! empty($filters['report_domain'])) {
+            $runQuery->where('arkan_sync_runs.domain', $filters['report_domain']);
+        }
+        if (! empty($filters['report_status'])) {
+            $runQuery->where('arkan_sync_runs.status', $filters['report_status']);
+        }
+        if (! empty($filters['report_from'])) {
+            $runQuery->whereDate('arkan_sync_runs.created_at', '>=', $filters['report_from']);
+        }
+        if (! empty($filters['report_to'])) {
+            $runQuery->whereDate('arkan_sync_runs.created_at', '<=', $filters['report_to']);
+        }
+
+        $reportCounts = (clone $runQuery)->select('arkan_sync_runs.status')
+            ->selectRaw('COUNT(*) as run_count')->groupBy('arkan_sync_runs.status')
+            ->pluck('run_count', 'status');
+        $reportRuns = $runQuery->orderByDesc('arkan_sync_runs.created_at')
+            ->paginate(15, ['*'], 'runs_page')->withQueryString();
 
         return view('admin.arkan-integration', [
+            'activeTab' => $activeTab,
+            'scheduleOptions' => ArkanSyncScheduleService::INTERVALS,
+            'schedules' => $schedules,
+            'selectedSchedule' => $selectedSchedule,
+            'reportCounts' => $reportCounts,
+            'reportRuns' => $reportRuns,
             'user' => $user,
             'navGroups' => $this->navigation->groupsFor($user),
             'navContext' => 'administration_hub',
@@ -101,6 +152,36 @@ final class ArkanIntegrationController extends Controller
 
         return redirect()->route('admin.arkan-integration.index')
             ->with('arkan_status', __('arkan_integration.saved'));
+    }
+
+    public function saveSchedule(Request $request): RedirectResponse
+    {
+        $user = $this->authorizeSuperAdmin($request);
+        $input = $request->validate([
+            'environment' => ['required', 'in:local,production'],
+            'domain' => ['required', Rule::in(ArkanSyncScheduleService::DOMAINS)],
+            'store_id' => ['required', 'integer', 'min:1'],
+            'catalog_id' => ['nullable', 'integer', 'min:1'],
+            'unit_id' => ['nullable', 'integer', 'min:1'],
+            'mode' => ['required', 'in:preview,apply'],
+            'interval_minutes' => ['required', 'integer', Rule::in(ArkanSyncScheduleService::INTERVALS)],
+            'enabled' => ['sometimes', 'boolean'],
+        ]);
+        $input['enabled'] = $request->boolean('enabled');
+        $this->schedules->save($input, (int) $user->id);
+
+        // No tokens, passwords or connection details in the audit payload.
+        $this->audit->record('arkan.sync.schedule.configured', $user, null, null, [
+            'environment' => $input['environment'],
+            'domain' => $input['domain'],
+            'store_id' => (int) $input['store_id'],
+            'interval_minutes' => (int) $input['interval_minutes'],
+            'mode' => $input['mode'],
+            'enabled' => $input['enabled'],
+        ], $request);
+
+        return redirect()->route('admin.arkan-integration.index', ['tab' => 'schedules'])
+            ->with('arkan_status', __('arkan_integration.schedule_saved'));
     }
 
     public function test(Request $request): RedirectResponse
