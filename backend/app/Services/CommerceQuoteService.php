@@ -250,6 +250,53 @@ final class CommerceQuoteService
             $lines[] = $line;
         }
 
+        // Separate carton/bag lines must still share one authoritative stock and
+        // commercial quota balance in base units. Per-line checks alone oversell.
+        $totalsByProduct = [];
+        foreach ($lines as $line) {
+            $productId = (int) $line['product_id'];
+            $totalsByProduct[$productId] = ($totalsByProduct[$productId] ?? 0.0)
+                + (float) $line['quantity'];
+        }
+        $aggregateUnavailable = [];
+        foreach ($lines as $line) {
+            $productId = (int) $line['product_id'];
+            if (isset($aggregateUnavailable[$productId])) {
+                continue;
+            }
+            $baseTotal = $totalsByProduct[$productId];
+            $notEnoughStock = $line['available_quantity'] !== null
+                && $baseTotal > (float) $line['available_quantity'] + 0.0001;
+            $legacyCustomerId = $customer?->legacy_customer_id === null
+                ? null : (int) $customer->legacy_customer_id;
+            $policy = app(CommercialPolicyService::class)->evaluate(
+                $productId, $legacyCustomerId, 'customer', $baseTotal,
+            );
+            if ($notEnoughStock || ! $policy['allowed']) {
+                if ($strict) {
+                    throw ValidationException::withMessages([
+                        'items' => ['Combined selling units exceed available stock or commercial limits.'],
+                    ]);
+                }
+                $aggregateUnavailable[$productId] = true;
+            }
+        }
+        if ($aggregateUnavailable !== []) {
+            $hasUnavailableItems = true;
+            $subtotal = 0.0;
+            foreach ($lines as &$line) {
+                if (isset($aggregateUnavailable[(int) $line['product_id']])) {
+                    $line['is_available'] = false;
+                    $line['availability_state'] = 'OUT_OF_STOCK';
+                    $line['line_total'] = null;
+                    $line['line_subtotal'] = null;
+                } elseif ($line['line_total'] !== null) {
+                    $subtotal += (float) $line['line_total'];
+                }
+            }
+            unset($line);
+        }
+
         $subtotal = round($subtotal, 3);
         $deliveryTotal = $deliveryTotalOverride === null
             ? $this->deliveryFee($storeId)

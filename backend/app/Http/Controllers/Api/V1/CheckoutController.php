@@ -209,13 +209,19 @@ class CheckoutController extends Controller
             // Lock and allocate inventory only after the final quote so stock and price are
             // both revalidated inside the same checkout transaction.
             $reservations = [];
+            $requiredByProduct = [];
             foreach ($lineSnapshots as $snapshot) {
+                $productId = (int) $snapshot['product_id'];
+                $requiredByProduct[$productId] = ($requiredByProduct[$productId] ?? 0.0)
+                    + (float) $snapshot['quantity'];
+            }
+            foreach ($requiredByProduct as $productId => $requiredQuantity) {
                 $inventoryRows = DB::table('inventories')
                     ->select('inventories.id', 'inventories.quantity', 'inventories.reserved_quantity')
                     ->join('warehouses', 'warehouses.id', '=', 'inventories.warehouse_id')
                     ->where('warehouses.store_id', $storeId)
                     ->where('warehouses.is_active', true)
-                    ->where('inventories.product_id', $snapshot['product_id'])
+                    ->where('inventories.product_id', $productId)
                     ->orderBy('inventories.id')
                     ->lockForUpdate()
                     ->get();
@@ -232,12 +238,12 @@ class CheckoutController extends Controller
                 );
 
                 abort_if(
-                    (float) $snapshot['quantity'] > $available + 0.0001,
+                    $requiredQuantity > $available + 0.0001,
                     409,
                     'A cart item does not have enough stock.',
                 );
 
-                $remaining = (float) $snapshot['quantity'];
+                $remaining = $requiredQuantity;
                 foreach ($inventoryRows as $inventoryRow) {
                     $rowAvailable = max(
                         0.0,
@@ -296,21 +302,31 @@ class CheckoutController extends Controller
                     'conversion_factor_snapshot' => $snapshot['quantity_conversion_factor'] ?? 1,
                 ]);
 
+
+            }
+
+            // Quotas are unique per order/product, not per selling-unit line.
+            // Each unit's eligibility was validated by the authoritative quote.
+            foreach ($requiredByProduct as $productId => $requiredQuantity) {
+                $unitCodes = collect($lineSnapshots)
+                    ->where('product_id', $productId)
+                    ->pluck('selling_unit_code_snapshot')
+                    ->unique()
+                    ->values();
+                $unitCode = $unitCodes->count() === 1 ? $unitCodes->first() : null;
                 try {
                     $commercialPolicy->reserveBaseQuantityForOrder(
                         (int) $order->getKey(),
                         $legacyCustomerId,
-                        (int) $snapshot['product_id'],
-                        (float) $snapshot['quantity'],
+                        (int) $productId,
+                        $requiredQuantity,
                         'customer',
                         null,
-                        $snapshot['selling_unit_code_snapshot'] ?? null,
+                        $unitCode,
                     );
                 } catch (\DomainException $exception) {
                     throw ValidationException::withMessages([
-                        'items' => [
-                            'Commercial policy rejected product '.$snapshot['product_id'].': '.$exception->getMessage(),
-                        ],
+                        'items' => ['Commercial policy rejected product '.$productId.': '.$exception->getMessage()],
                     ]);
                 }
             }
