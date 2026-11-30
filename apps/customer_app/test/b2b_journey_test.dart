@@ -2119,7 +2119,6 @@ void main() {
     },
   );
 
-
   testWidgets(
     'wholesale cart renders two independent rows for one product in mixed units',
     (tester) async {
@@ -5009,7 +5008,6 @@ class _FailFirstWholesaleCartApi extends _ReorderWholesaleCommerceApi {
     return super.cart(storeId);
   }
 }
-
 
 class _MixedUnitWholesaleCommerceApi extends _FakeWholesaleCommerceApi {
   const _MixedUnitWholesaleCommerceApi() : super(null);
