@@ -59,7 +59,7 @@ final class ArkanScheduledSyncJob implements ShouldQueue
                 (int) $schedule->store_id,
                 $schedule->catalog_id === null ? null : (int) $schedule->catalog_id,
                 $schedule->unit_id === null ? null : (int) $schedule->unit_id,
-                null,
+                (int) $schedule->updated_by,
                 (int) $schedule->id,
                 $this->token,
             );

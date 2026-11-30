@@ -164,6 +164,7 @@ class ArkanSyncSchedulingTest extends TestCase
         // With the separately approved trial toggle, an async backend may
         // queue a job without touching SQL Server in a PHP web request.
         config()->set('queue.default', 'redis');
+        $this->assertSame(0, app(ArkanSyncScheduleService::class)->dispatchDue());
         config()->set('queue.connections.redis.retry_after', 360);
         $this->assertSame(1, app(ArkanSyncScheduleService::class)->dispatchDue());
         Queue::assertPushed(ArkanScheduledSyncJob::class, 1);
@@ -194,6 +195,29 @@ class ArkanSyncSchedulingTest extends TestCase
         $this->assertSame(0, app(ArkanSyncScheduleService::class)->dispatchDue());
         Queue::assertNothingPushed();
         $this->assertDatabaseHas('arkan_sync_schedules', ['domain' => 'customers', 'last_status' => 'configured']);
+    }
+
+    public function test_missing_queue_worker_stalls_without_replaying_ambiguous_source_import(): void
+    {
+        $admin = $this->admin('SUPER_ADMIN');
+        $storeId = app(WholesalePrincipal::class)->storeId();
+        app(ArkanSyncScheduleService::class)->save([
+            ...$this->scheduleInput(), 'store_id' => $storeId, 'enabled' => true,
+        ], (int) $admin->id);
+        DB::table('arkan_sync_schedules')->update([
+            'last_status' => 'running',
+            'last_queued_at' => now()->subMinutes(12),
+            'next_due_at' => null,
+        ]);
+
+        $service = app(ArkanSyncScheduleService::class);
+        $this->assertSame(1, $service->markTimedOut());
+        $this->assertDatabaseHas('arkan_sync_schedules', [
+            'domain' => 'customers', 'last_status' => 'stalled',
+            'last_error_code' => 'worker_timeout', 'next_due_at' => null,
+        ]);
+        $this->assertSame(0, $service->markTimedOut());
+        $this->assertDatabaseCount('arkan_sync_runs', 0);
     }
 
     public function test_queued_schedule_cannot_be_edited_during_ambiguous_delivery(): void

@@ -2,11 +2,14 @@
 
 namespace App\Services\Arkan;
 
+use App\Models\User;
+
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 final class ArkanSyncScheduleService
 {
@@ -86,7 +89,12 @@ final class ArkanSyncScheduleService
     /** Only an approved source plus a working asynchronous queue may dispatch. */
     public function dispatchDue(): int
     {
-        if (! Schema::hasTable('arkan_sync_schedules') || ! config('arkan.allow_real_source_trials', false)
+        if (! Schema::hasTable('arkan_sync_schedules')) {
+            return 0;
+        }
+        $this->markTimedOut();
+
+        if (! config('arkan.allow_real_source_trials', false)
             || config('queue.default') !== 'redis'
             // Redis retry_after must exceed the job's 250s execution timeout
             // or the same source job may be delivered twice before it finishes.
@@ -136,7 +144,7 @@ final class ArkanSyncScheduleService
                 ArkanScheduledSyncJob::dispatch($claim['id'], $claim['token'], $claim['revision'])
                     ->onConnection('redis');
                 $queued++;
-            } catch (\Throwable $exception) {
+            } catch (Throwable $exception) {
                 DB::table('arkan_sync_schedules')->where('id', $claim['id'])
                     ->where('dispatch_token', $claim['token'])->update([
                         'last_status' => 'failed',
@@ -148,6 +156,20 @@ final class ArkanSyncScheduleService
         }
 
         return $queued;
+    }
+
+    /** Never automatically replay a potentially committed source import. */
+    public function markTimedOut(): int
+    {
+        return DB::table('arkan_sync_schedules')
+            ->whereIn('last_status', ['queued', 'running'])
+            ->where('last_queued_at', '<', now()->subMinutes(10))
+            ->update([
+                'last_status' => 'stalled',
+                'last_error_code' => 'worker_timeout',
+                'next_due_at' => null,
+                'updated_at' => now(),
+            ]);
     }
 
     /** @param array<string,mixed> $state */
@@ -167,6 +189,8 @@ final class ArkanSyncScheduleService
             && (int) config('queue.connections.redis.retry_after', 0) > 250
             && ($row->mode !== 'apply' || config('arkan.allow_scheduled_apply', false))
             && (bool) $row->enabled
+            && $row->updated_by !== null
+            && User::query()->find((int) $row->updated_by)?->hasRole('SUPER_ADMIN') === true
             && $state['enabled']
             && $state['environment'] === $row->environment
             && (bool) ($state[$flag] ?? false)
