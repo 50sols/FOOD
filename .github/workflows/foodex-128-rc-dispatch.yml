@@ -1,0 +1,27 @@
+name: FOODEX 1.0.128 isolated Release Candidate dispatch
+# Revalidate the exact branch revision after resolving MySQL FK index ordering, Flutter lazy-list test and transient Maven 429.
+on:
+  push:
+    branches:
+      - feat/4421-native-mixed-unit-128
+    paths:
+      - .github/workflows/foodex-128-rc-dispatch.yml
+permissions:
+  contents: read
+  actions: write
+jobs:
+  dispatch-unpublished-release-candidate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Verify isolated release identity
+        shell: bash
+        run: |
+          test "$(tr -d '[:space:]' < VERSION)" = "1.0.128"
+          test "$GITHUB_REF_NAME" = "feat/4421-native-mixed-unit-128"
+      - name: Request unpublishing 1.0.128 factory validation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          gh workflow run release-factory.yml --ref "$GITHUB_REF_NAME" -f publish=false

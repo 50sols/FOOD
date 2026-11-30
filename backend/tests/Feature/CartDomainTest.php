@@ -233,7 +233,68 @@ class CartDomainTest extends TestCase
                 'product_id' => $this->productId,
                 'quantity' => 1,
             ])
-            ->assertUnprocessable();
+            ->assertCreated()
+            ->assertJsonCount(2, 'items')
+            ->assertJsonPath('subtotal', 5.75);
+    }
+
+    public function test_one_carton_and_two_loose_bags_have_separate_ids_and_shared_base_inventory(): void
+    {
+        DB::table('inventories')->where('warehouse_id', $this->b2cWarehouseId)
+            ->where('product_id', $this->productId)->update(['quantity' => 20]);
+
+        DB::table('product_selling_units')->insert([
+            'product_id' => $this->productId, 'unit_id' => null, 'code' => 'CARTON',
+            'name' => 'Carton', 'conversion_factor' => 12, 'price' => null,
+            'is_base' => false, 'is_active' => true,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        $first = $this->postJson('/api/v1/cart/items', [
+            'store_id' => $this->b2cStoreId, 'product_id' => $this->productId,
+            'quantity' => 1, 'selling_unit_code' => 'CARTON',
+        ])->assertCreated()->assertJsonPath('items.0.base_quantity', 12);
+        $token = (string) $first->headers->get('X-Guest-Token');
+
+        $second = $this->withHeader('X-Guest-Token', $token)
+            ->postJson('/api/v1/cart/items', [
+                'store_id' => $this->b2cStoreId, 'product_id' => $this->productId,
+                'quantity' => 2, 'selling_unit_code' => 'EA-CART',
+            ])->assertCreated()
+            ->assertJsonCount(2, 'items')
+            ->assertJsonPath('items.1.base_quantity', 2)
+            ->assertJsonPath('subtotal', 17.5);
+
+        $cartonId = (int) $second->json('items.0.id');
+        $bagsId = (int) $second->json('items.1.id');
+        $this->assertNotSame($cartonId, $bagsId);
+        $this->assertSame(['CARTON', 'EA-CART'], DB::table('cart_items')
+            ->orderBy('id')->pluck('selling_unit_key')->all());
+
+        $this->withHeader('X-Guest-Token', $token)
+            ->postJson('/api/v1/cart/items', [
+                'store_id' => $this->b2cStoreId, 'product_id' => $this->productId,
+                'quantity' => 1, 'selling_unit_code' => 'CARTON',
+            ])->assertConflict(); // 2 cartons + 2 bags would require 26 bags.
+
+        DB::table('inventories')->where('warehouse_id', $this->b2cWarehouseId)
+            ->where('product_id', $this->productId)->update(['quantity' => 13]);
+
+        $this->withHeader('X-Guest-Token', $token)
+            ->getJson("/api/v1/cart?store={$this->b2cStoreId}")
+            ->assertOk()->assertJsonPath('has_unavailable_items', true)
+            ->assertJsonPath('subtotal', 0);
+
+        DB::table('inventories')->where('warehouse_id', $this->b2cWarehouseId)
+            ->where('product_id', $this->productId)->update(['quantity' => 20]);
+
+        $this->withHeader('X-Guest-Token', $token)
+            ->patchJson("/api/v1/cart/items/{$bagsId}", ['quantity' => 3])
+            ->assertOk()->assertJsonPath('subtotal', 18.75);
+        $this->withHeader('X-Guest-Token', $token)
+            ->deleteJson("/api/v1/cart/items/{$bagsId}")->assertNoContent();
+        $this->assertDatabaseHas('cart_items', ['id' => $cartonId, 'selling_unit_key' => 'CARTON']);
+        $this->assertDatabaseMissing('cart_items', ['id' => $bagsId]);
     }
 
     public function test_stale_selling_unit_remains_removable_during_cart_review_but_strict_checkout_fails(): void

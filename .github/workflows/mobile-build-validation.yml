@@ -107,16 +107,16 @@ jobs:
           set -euo pipefail
           log="$(mktemp)"
           trap 'rm -f "$log"' EXIT
-          for attempt in 1 2 3; do
+          for attempt in 1 2 3 4; do
             if flutter build apk --release --build-number="$GITHUB_RUN_NUMBER" --dart-define=FOODEX_API_BASE_URL="$FOODEX_API_BASE_URL" 2>&1 | tee "$log"; then
               break
             fi
-            if [[ "$attempt" -eq 3 ]] || ! grep -Eiq 'HTTP response code: 50[0-9]|Received status code 50[0-9]|(502|503|504) (Bad Gateway|Service Unavailable|Gateway Time-out)' "$log"; then
+            if [[ "$attempt" -eq 4 ]] || ! grep -Eiq 'HTTP response code: (429|50[0-9])|Received status code (429|50[0-9])|Too Many Requests|(502|503|504) (Bad Gateway|Service Unavailable|Gateway Time-out)' "$log"; then
               echo "::error::Android validation failed for a non-transient reason or retry limit reached."
               exit 1
             fi
-            echo "::warning::Transient Gradle/Maven HTTP 5xx (attempt ${attempt}/3); retrying identical build inputs."
-            sleep "$((attempt * 10))"
+            echo "::warning::Transient Gradle/Maven HTTP 429/5xx (attempt ${attempt}/4); retrying identical build inputs."
+            sleep "$((attempt * 15))"
           done
       - name: Verify production endpoint and native identity
         shell: bash

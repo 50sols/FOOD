@@ -307,6 +307,7 @@ html[dir=ltr] .catalog-header-filters{direction:ltr}
 <a href="{{ route('admin.catalog.index',array_merge(['tab'=>'products','product_detail'=>$p->id],$scopeParams)) }}" style="display:block;text-decoration:none;padding:9px 10px;color:var(--foodex-ink)">{{ __('catalog_completion.product_360.title') }}</a>
 <button type="button" data-dialog-open="catalog-edit-{{ $p->id }}">{{ app()->getLocale()==='ar'?'تعديل المنتج':'Edit product' }}</button>
 <button type="button" data-dialog-open="catalog-price-{{ $p->id }}">{{ app()->getLocale()==='ar'?'إدارة السعر':'Manage price' }}</button>
+<button type="button" data-dialog-open="catalog-carton-{{ $p->id }}">{{ __('catalog_completion.mixed_units.action') }}</button>
 <button type="button" data-dialog-open="catalog-images-{{ $p->id }}">{{ app()->getLocale()==='ar'?'إدارة الصور':'Manage images' }}</button>
 <form method="post" action="{{ route('admin.catalog.products.destroy',$p->id) }}" onsubmit="return confirm('{{ app()->getLocale()==='ar'?'تأكيد الحذف؟':'Delete product?' }}')">@csrf @method('DELETE')<button class="danger-action">{{ app()->getLocale()==='ar'?'حذف المنتج':'Delete product' }}</button></form>
 </div>
@@ -368,6 +369,38 @@ html[dir=ltr] .catalog-header-filters{direction:ltr}
 <label>{{ app()->getLocale()==='ar'?'إضافة صور':'Add images' }}<input class="image-upload js-catalog-image-preview" type="file" name="images[]" accept="image/jpeg,image/png,image/webp" multiple></label>
 <label class="check"><input type="checkbox" name="is_active" value="1" @checked($p->is_active)>{{ app()->getLocale()==='ar'?'نشط':'Active' }}</label>
 <div class="catalog-dialog-actions"><button type="button" class="btn" data-dialog-close>{{ app()->getLocale()==='ar'?'إلغاء':'Cancel' }}</button><button class="btn primary">{{ app()->getLocale()==='ar'?'حفظ':'Save' }}</button></div>
+</form>
+</div>
+</dialog>
+
+<dialog class="catalog-dialog" id="catalog-carton-{{ $p->id }}">
+<div class="catalog-dialog-head">
+<h2>{{ __('catalog_completion.mixed_units.title') }} — {{ $p->name }}</h2>
+<button type="button" class="catalog-dialog-close" data-dialog-close aria-label="{{ __('catalog_completion.mixed_units.close') }}">×</button>
+</div>
+<div class="catalog-dialog-body">
+<p class="muted">{{ __('catalog_completion.mixed_units.help') }}</p>
+<form class="form" method="post" action="{{ route('admin.catalog.products.carton', $p->id) }}">
+@csrf @method('PUT')
+@if(!empty($scopeParams['support_access']))<input type="hidden" name="support_access" value="1">@endif
+<div class="row">
+<label>{{ __('catalog_completion.mixed_units.bag_price') }}
+<input type="number" name="bag_price" min="0" max="999999999" step=".001" required
+value="{{ old('bag_price', $p->grid_price) }}" inputmode="decimal"></label>
+<label>{{ __('catalog_completion.mixed_units.bags_per_carton') }}
+<input type="number" name="bags_per_carton" min="2" max="10000" step="1" required
+value="{{ old('bags_per_carton', $p->carton_quantity ?? 12) }}" inputmode="numeric"></label>
+</div>
+<label>{{ __('catalog_completion.mixed_units.break_pack_policy') }}
+<select name="break_pack_policy" required>
+<option value="mixed" @selected(old('break_pack_policy', $p->carton_break_pack_policy ?? 'mixed') === 'mixed')>{{ __('catalog_completion.mixed_units.policy_mixed') }}</option>
+<option value="full-pack-only" @selected(old('break_pack_policy', $p->carton_break_pack_policy ?? 'mixed') === 'full-pack-only')>{{ __('catalog_completion.mixed_units.policy_full_pack_only') }}</option>
+</select></label>
+<p class="muted">{{ __('catalog_completion.mixed_units.stock_note') }}</p>
+<div class="catalog-dialog-actions">
+<button type="button" class="btn" data-dialog-close>{{ __('catalog_completion.mixed_units.cancel') }}</button>
+<button class="btn primary" type="submit">{{ __('catalog_completion.mixed_units.save') }}</button>
+</div>
 </form>
 </div>
 </dialog>
