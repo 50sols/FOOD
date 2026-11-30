@@ -197,11 +197,16 @@ class ArkanAdditiveMaterializerTest extends TestCase
         $applied = app(ArkanPriceAuthority::class)->apply($original, $targets, null);
         $this->assertSame(14.25, $applied[$storeId.':'.$productId]['price']);
 
+        $previousLocale = app()->getLocale();
+        app()->setLocale('ar');
         $blocked = false;
         try {
             app(ArkanManagedProductGuard::class)->assertPriceEditable($productId);
         } catch (ValidationException $exception) {
             $blocked = true;
+            $message = $exception->errors()['price'][0] ?? null;
+            $this->assertSame(__('arkan_integration.managed_price_edit_blocked'), $message);
+            $this->assertStringContainsString('أركان', $message);
         }
         $this->assertTrue($blocked);
 
@@ -217,8 +222,12 @@ class ArkanAdditiveMaterializerTest extends TestCase
             app(ArkanManagedProductGuard::class)->assertQuantityEditable($productId);
         } catch (ValidationException $exception) {
             $quantityBlocked = true;
+            $message = $exception->errors()['quantity'][0] ?? null;
+            $this->assertSame(__('arkan_integration.managed_quantity_edit_blocked'), $message);
+            $this->assertStringContainsString('أركان', $message);
         }
         $this->assertTrue($quantityBlocked);
+        app()->setLocale($previousLocale);
         $this->assertSame(0.0, app(ArkanStockAuthority::class)
             ->availableForWarehouse($productId, 999999, 100.0, 0.0));
 

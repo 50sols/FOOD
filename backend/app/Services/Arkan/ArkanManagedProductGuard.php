@@ -16,7 +16,7 @@ final class ArkanManagedProductGuard
     {
         if ($this->priceAuthority->isAuthoritative($productId)) {
             throw ValidationException::withMessages([
-                'price' => ['Arkan controls pricing for this linked product. Disable Arkan pricing to restore native FOODEX edits.'],
+                'price' => [__('arkan_integration.managed_price_edit_blocked')],
             ]);
         }
     }
@@ -38,7 +38,7 @@ final class ArkanManagedProductGuard
         if ($linked && DB::table('arkan_stock_observations')
             ->where('product_id', $productId)->exists()) {
             throw ValidationException::withMessages([
-                'quantity' => ['Arkan controls stock for this linked product. Disable Arkan stock authority to restore native FOODEX edits.'],
+                'quantity' => [__('arkan_integration.managed_quantity_edit_blocked')],
             ]);
         }
     }

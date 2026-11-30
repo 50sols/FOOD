@@ -9,6 +9,8 @@ return [
     'allocation' => 'Stock allocation percentage for later authority (0–100%)',
     'price_authority' => 'Use Arkan price snapshots for mapped B2B products',
     'stock_authority' => 'Reserve Arkan stock authority (requires verified warehouse snapshots)',
+    'managed_price_edit_blocked' => 'Arkan controls pricing for this linked product. Disable Arkan pricing to restore native FOODEX edits.',
+    'managed_quantity_edit_blocked' => 'Arkan controls stock for this linked product. Disable Arkan stock authority to restore native FOODEX edits.',
     'authority_warning' => 'Never enable price/stock authority until the actual source and reservation reconciliation pass acceptance after P3. OFF always returns to native FOODEX.',
 
     'sync' => 'Read-only preview / append-only apply',
