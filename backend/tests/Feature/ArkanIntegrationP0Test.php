@@ -186,6 +186,23 @@ class ArkanIntegrationP0Test extends TestCase
         }
     }
 
+    public function test_settings_save_updates_the_latest_row_if_old_duplicate_global_setting_exists(): void
+    {
+        $settings = app(ArkanIntegrationSettings::class);
+        $settings->save($this->connectionInput(['host' => '127.0.0.1']));
+        $first = Setting::query()->where('key', ArkanIntegrationSettings::KEY)->firstOrFail();
+        Setting::query()->create([
+            'store_id' => null,
+            'key' => ArkanIntegrationSettings::KEY,
+            'value' => $first->value,
+            'is_secret' => true,
+        ]);
+
+        $settings->save($this->connectionInput(['host' => 'arkan-updated.example.test']));
+        $this->assertSame('arkan-updated.example.test', $settings->snapshot()['connection']['host']);
+        $this->assertSame(2, $settings->snapshot()['revision']);
+    }
+
     public function test_master_off_remains_available_when_runtime_approval_is_revoked(): void
     {
         $admin = $this->admin('SUPER_ADMIN');

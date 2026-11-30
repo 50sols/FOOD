@@ -3,6 +3,7 @@
 namespace App\Services\Arkan;
 
 use App\Models\Setting;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -100,58 +101,61 @@ final class ArkanIntegrationSettings
      */
     public function save(array $input): void
     {
-        DB::transaction(function () use ($input): void {
-            $state = $this->load();
-            $environment = (string) $input['environment'];
-            $current = $state['connections'][$environment];
+        // Serialize settings changes, including their first-ever insert.
+        // An OFF transition must not be overwritten by a concurrent stale ON save.
+        Cache::lock('arkan.integration.settings.write', 30)->block(10, function () use ($input): void {
+            DB::transaction(function () use ($input): void {
+                $setting = Setting::query()
+                    ->whereNull('store_id')
+                    ->where('key', self::KEY)
+                    ->orderByDesc('id')
+                    ->lockForUpdate()
+                    ->first();
+                $state = $this->load();
+                    $environment = (string) $input['environment'];
+                $current = $state['connections'][$environment];
 
-            foreach (['mode', 'host', 'database', 'username', 'endpoint'] as $field) {
-                $current[$field] = trim((string) ($input[$field] ?? ''));
-            }
-            $current['port'] = (int) ($input['port'] ?? 1433);
-
-            // A blank secret means "retain existing"; never echo secrets back to the client.
-            foreach (['password', 'token'] as $secret) {
-                if (trim((string) ($input[$secret] ?? '')) !== '') {
-                    $current[$secret] = (string) $input[$secret];
+                foreach (['mode', 'host', 'database', 'username', 'endpoint'] as $field) {
+                    $current[$field] = trim((string) ($input[$field] ?? ''));
                 }
-            }
+                $current['port'] = (int) ($input['port'] ?? 1433);
 
-            $state['connections'][$environment] = $current;
-            $state['environment'] = $environment;
-            $state['enabled'] = (bool) ($input['enabled'] ?? false);
-            $state['customers_enabled'] = (bool) ($input['customers_enabled'] ?? false);
-            $state['products_enabled'] = (bool) ($input['products_enabled'] ?? false);
-            $state['representatives_enabled'] = (bool) ($input['representatives_enabled'] ?? false);
-            $state['assignments_enabled'] = (bool) ($input['assignments_enabled'] ?? false);
-            $state['stock_allocation_percent'] = min(100, max(0, (int) ($input['stock_allocation_percent'] ?? 75)));
-            $state['price_authority_enabled'] = (bool) ($input['price_authority_enabled'] ?? false);
-            $state['stock_authority_enabled'] = (bool) ($input['stock_authority_enabled'] ?? false);
-            if ($state['enabled']
-                && ($state['price_authority_enabled'] || $state['stock_authority_enabled'])
-                && ! config('arkan.allow_runtime_authority', false)) {
-                throw ValidationException::withMessages([
-                    'price_authority_enabled' => [__('arkan_integration.authority_warning')],
-                ]);
-            }
-            $state['revision']++;
+                // A blank secret means "retain existing"; never echo secrets back to the client.
+                foreach (['password', 'token'] as $secret) {
+                    if (trim((string) ($input[$secret] ?? '')) !== '') {
+                        $current[$secret] = (string) $input[$secret];
+                    }
+                }
 
-            $setting = Setting::query()
-                ->whereNull('store_id')
-                ->where('key', self::KEY)
-                ->orderBy('id')
-                ->lockForUpdate()
-                ->first();
+                $state['connections'][$environment] = $current;
+                $state['environment'] = $environment;
+                $state['enabled'] = (bool) ($input['enabled'] ?? false);
+                $state['customers_enabled'] = (bool) ($input['customers_enabled'] ?? false);
+                $state['products_enabled'] = (bool) ($input['products_enabled'] ?? false);
+                $state['representatives_enabled'] = (bool) ($input['representatives_enabled'] ?? false);
+                $state['assignments_enabled'] = (bool) ($input['assignments_enabled'] ?? false);
+                $state['stock_allocation_percent'] = min(100, max(0, (int) ($input['stock_allocation_percent'] ?? 75)));
+                $state['price_authority_enabled'] = (bool) ($input['price_authority_enabled'] ?? false);
+                $state['stock_authority_enabled'] = (bool) ($input['stock_authority_enabled'] ?? false);
+                if ($state['enabled']
+                    && ($state['price_authority_enabled'] || $state['stock_authority_enabled'])
+                    && ! config('arkan.allow_runtime_authority', false)) {
+                    throw ValidationException::withMessages([
+                        'price_authority_enabled' => [__('arkan_integration.authority_warning')],
+                    ]);
+                }
+                $state['revision']++;
 
-            if (! $setting instanceof Setting) {
-                $setting = new Setting(['store_id' => null, 'key' => self::KEY]);
-            }
+                if (! $setting instanceof Setting) {
+                    $setting = new Setting(['store_id' => null, 'key' => self::KEY]);
+                }
 
-            $setting->forceFill([
-                'value' => Crypt::encryptString(json_encode($state, JSON_THROW_ON_ERROR)),
-                'is_secret' => true,
-            ])->save();
-        }, 3);
+                $setting->forceFill([
+                    'value' => Crypt::encryptString(json_encode($state, JSON_THROW_ON_ERROR)),
+                    'is_secret' => true,
+                ])->save();
+            }, 3);
+        });
     }
 
     /** @return array<string,mixed> */
