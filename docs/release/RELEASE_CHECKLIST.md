@@ -1,5 +1,13 @@
 # FOODEX Production Release Checklist
 
+## Latest owner-reported live production version (as of 2026-11-30)
+
+- Production site: **https://foodex.50sols.com**.
+- **Version last uploaded on site: 1.0.127** (owner attestation, 2026-11-30; not independently checked from the live host).
+- **Next intended production release: 1.0.128** — not built/deployed by this documentation entry.
+- Historical proof, caveats and 1.0.127 → 1.0.128 upgrade boundary: [Production Version Baseline — 2026-11-30](PRODUCTION_VERSION_BASELINE_2026-11-30.md), Issue #4417.
+- Keep root `VERSION` and release artifacts at `1.0.127` until a separately approved and CI-tested 1.0.128 release.
+
 This checklist is the release evidence required by PC-19. A release is not production-ready until every applicable item is backed by a passing CI result or recorded deployment evidence.
 
 Evidence convention:
