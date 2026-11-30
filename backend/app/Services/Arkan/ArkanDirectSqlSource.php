@@ -64,6 +64,51 @@ final class ArkanDirectSqlSource implements ArkanReadSource
         return array_values($tables);
     }
 
+    /**
+     * @param  array<string,mixed>  $connection
+     * @return array{rows:list<array<string,mixed>>,next_cursor:int|null}
+     */
+    public function page(array $connection, string $table, int $afterId = 0, int $limit = 100): array
+    {
+        $allowed = ArkanSourceCatalog::allowedColumns($table);
+        if ($afterId < 0 || $limit < 1 || $limit > 100) {
+            throw new RuntimeException('Invalid Arkan page boundary.');
+        }
+
+        $pdo = $this->connect($connection);
+        $schema = $this->schema($connection);
+        $columns = [];
+        foreach ($schema as $definition) {
+            if ($definition['name'] === $table) {
+                $columns = array_column($definition['columns'], 'name');
+                break;
+            }
+        }
+
+        $selected = array_values(array_intersect($allowed, $columns));
+        if (! in_array('ID', $selected, true)) {
+            throw new RuntimeException('Arkan source ID column is unavailable.');
+        }
+
+        $identifiers = implode(', ', array_map(
+            static fn (string $column): string => '['.$column.']',
+            $selected,
+        ));
+        $size = $limit + 1;
+        // Table and column identifiers can only come from the closed allowlist above.
+        $statement = $pdo->prepare("SELECT TOP {$size} {$identifiers} FROM [{$table}] WHERE [ID] > ? ORDER BY [ID]");
+        $statement->execute([$afterId]);
+        $records = $statement->fetchAll(PDO::FETCH_ASSOC);
+        $nextCursor = count($records) > $limit
+            ? (int) $records[$limit - 1]['ID']
+            : null;
+
+        return [
+            'rows' => array_slice($records, 0, $limit),
+            'next_cursor' => $nextCursor,
+        ];
+    }
+
     private function connect(array $connection): PDO
     {
         if (! extension_loaded('pdo_sqlsrv')) {

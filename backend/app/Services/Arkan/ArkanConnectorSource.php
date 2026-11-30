@@ -58,8 +58,50 @@ final class ArkanConnectorSource implements ArkanReadSource
         return $tables;
     }
 
+    /**
+     * @param  array<string,mixed>  $connection
+     * @return array{rows:list<array<string,mixed>>,next_cursor:int|null}
+     */
+    public function page(array $connection, string $table, int $afterId = 0, int $limit = 100): array
+    {
+        $allowed = ArkanSourceCatalog::allowedColumns($table);
+        if ($afterId < 0 || $limit < 1 || $limit > 100) {
+            throw new RuntimeException('Invalid Arkan page boundary.');
+        }
+
+        $json = $this->get($connection, '/v1/rows', [
+            'table' => $table,
+            'after_id' => $afterId,
+            'limit' => $limit,
+        ]);
+
+        if (($json['ok'] ?? false) !== true || ! is_array($json['rows'] ?? null)
+            || count($json['rows']) > $limit) {
+            throw new RuntimeException('Arkan Connector row page is invalid.');
+        }
+
+        $rows = [];
+        $last = $afterId;
+        foreach ($json['rows'] as $row) {
+            if (! is_array($row) || ! is_numeric($row['ID'] ?? null)
+                || (int) $row['ID'] <= $last) {
+                throw new RuntimeException('Arkan Connector source key order is invalid.');
+            }
+
+            $last = (int) $row['ID'];
+            $rows[] = array_intersect_key($row, array_flip($allowed));
+        }
+
+        $next = $json['next_cursor'] ?? null;
+        if ($next !== null && (! is_int($next) || $next !== $last || $rows === [])) {
+            throw new RuntimeException('Arkan Connector continuation cursor is invalid.');
+        }
+
+        return ['rows' => $rows, 'next_cursor' => $next];
+    }
+
     /** @return array<string,mixed> */
-    private function get(array $connection, string $path): array
+    private function get(array $connection, string $path, array $query = []): array
     {
         $url = rtrim(trim((string) ($connection['endpoint'] ?? '')), '/');
         $parts = parse_url($url);
@@ -87,7 +129,7 @@ final class ArkanConnectorSource implements ArkanReadSource
             ->timeout(8)
             ->connectTimeout(3)
             ->withoutRedirecting()
-            ->get($url.$path);
+            ->get($url.$path, $query);
 
         if (! $response->successful()) {
             throw new RuntimeException('Arkan Connector returned an unsuccessful response.');

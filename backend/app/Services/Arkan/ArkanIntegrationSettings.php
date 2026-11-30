@@ -85,7 +85,7 @@ final class ArkanIntegrationSettings
     /**
      * This stage stores only the configuration; no customer, product, order or inventory mutation.
      *
-     * @param array<string,mixed> $input
+     * @param  array<string,mixed>  $input
      */
     public function save(array $input): void
     {
