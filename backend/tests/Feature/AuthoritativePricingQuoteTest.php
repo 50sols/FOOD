@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Address;
 use App\Models\Order;
 use App\Models\User;
+use App\Services\Arkan\ArkanIntegrationSettings;
 use App\Services\CustomerDomainResolver;
 use App\Services\PlatformCustomerService;
 use Database\Seeders\CoreReferenceSeeder;
@@ -121,7 +122,7 @@ class AuthoritativePricingQuoteTest extends TestCase
             'sequence' => 1, 'observed_at' => now(), 'created_at' => now(), 'updated_at' => now(),
         ]);
         config()->set('arkan.allow_runtime_authority', true);
-        $settings = app(\App\Services\Arkan\ArkanIntegrationSettings::class);
+        $settings = app(ArkanIntegrationSettings::class);
         $profile = [
             'environment' => 'local', 'mode' => 'direct_sql', 'host' => '127.0.0.1',
             'database' => 'Foodex', 'port' => 1433, 'username' => 'read_only', 'endpoint' => '',

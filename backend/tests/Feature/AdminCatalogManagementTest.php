@@ -4,11 +4,14 @@ namespace Tests\Feature;
 
 use App\Models\Role;
 use App\Models\User;
+use App\Services\Arkan\ArkanManagedProductGuard;
 use App\Services\CatalogOwnership;
 use App\Services\WholesalePrincipal;
 use Database\Seeders\CoreReferenceSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+use Mockery\MockInterface;
 use Tests\TestCase;
 
 class AdminCatalogManagementTest extends TestCase
@@ -902,9 +905,9 @@ class AdminCatalogManagementTest extends TestCase
             ])->assertSessionHasErrors('bags_per_carton');
 
         // The Arkan price authority must guard the carton editor too.
-        $this->mock(\App\Services\Arkan\ArkanManagedProductGuard::class, function (\Mockery\MockInterface $guard) use ($productId): void {
+        $this->mock(ArkanManagedProductGuard::class, function (MockInterface $guard) use ($productId): void {
             $guard->shouldReceive('assertPriceEditable')->once()->with($productId)
-                ->andThrow(\Illuminate\Validation\ValidationException::withMessages([
+                ->andThrow(ValidationException::withMessages([
                     'price' => ['Arkan price authority active.'],
                 ]));
         });
@@ -915,10 +918,10 @@ class AdminCatalogManagementTest extends TestCase
             'store_id' => $storeId, 'product_id' => $productId, 'price' => 1.25,
         ]);
 
-        $this->mock(\App\Services\Arkan\ArkanManagedProductGuard::class, function (\Mockery\MockInterface $guard) use ($productId): void {
+        $this->mock(ArkanManagedProductGuard::class, function (MockInterface $guard) use ($productId): void {
             $guard->shouldReceive('assertPriceEditable')->once()->with($productId);
             $guard->shouldReceive('assertQuantityEditable')->once()->with($productId)
-                ->andThrow(\Illuminate\Validation\ValidationException::withMessages([
+                ->andThrow(ValidationException::withMessages([
                     'quantity' => ['Arkan stock authority active.'],
                 ]));
         });
