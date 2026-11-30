@@ -1,4 +1,5 @@
 name: FOODEX 1.0.128 isolated Release Candidate dispatch
+# Revalidate the exact branch revision after pinning Playwright runner to 24.04.
 on:
   push:
     branches:

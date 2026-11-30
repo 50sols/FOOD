@@ -339,7 +339,8 @@ jobs:
     name: Validate clean install from exact Setup ZIP
     needs: [plan, setup]
     if: needs.plan.outputs.dashboard_only != 'true'
-    runs-on: ubuntu-latest
+    # Playwright 1.55.0 does not support Chromium dependency install on Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       CURRENT_VERSION: ${{ needs.plan.outputs.version }}
