@@ -12,6 +12,7 @@ const {
   executionActivityMillis,
   handoffComment,
   isRateLimitError,
+  isArchivedV2Issue,
   linkedIssueNumbers,
   parseWorkerState,
   statusLabel,
@@ -22,6 +23,16 @@ const {
 } = require('./worker-watchdog');
 
 const NOW = Date.parse('2026-10-01T06:00:00Z');
+
+// Owner archive 2026-11-30: never hand off or relabel an archived V2 ticket.
+test('owner-archived V2 issues are excluded, while normal main work remains eligible', () => {
+  assert.equal(isArchivedV2Issue({ number: 2503, title: 'V2 | MASTER' }), true);
+  assert.equal(isArchivedV2Issue({ number: 2745, title: 'V2 | GATE — Setup ZIP' }), true);
+  assert.equal(isArchivedV2Issue({ number: 2858, title: 'V2 | GOV P135' }), true);
+  assert.equal(isArchivedV2Issue({ number: 4415, title: 'Governance: archive FOODEX V2 on main' }), false);
+  assert.equal(isArchivedV2Issue({ number: 2468, title: 'FOODEX production store lane' }), false);
+  assert.equal(isArchivedV2Issue({ number: 2503, title: 'Renamed archive master' }), true);
+});
 
 test('recognizes exhausted GitHub API quota without swallowing unrelated 403s', () => {
   assert.equal(isRateLimitError({
