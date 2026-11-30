@@ -205,9 +205,16 @@ final class ArkanSyncCoordinator
 
     private function assertScheduleActive(int $scheduleId, ?string $dispatchToken): void
     {
-        if ($dispatchToken === null || ! DB::table('arkan_sync_schedules')
+        $schedule = DB::table('arkan_sync_schedules')
             ->where('id', $scheduleId)->where('dispatch_token', $dispatchToken)
-            ->where('enabled', true)->where('last_status', 'running')->exists()) {
+            ->where('enabled', true)->where('last_status', 'running')->first();
+
+        // Re-check authorization, source approvals, active domain, owner role
+        // and asynchronous queue safety at every page boundary. A revoked
+        // connection must not keep reading the source with a valid old token.
+        if ($dispatchToken === null || $schedule === null
+            || ! app(ArkanSyncScheduleService::class)
+                ->isAllowed($schedule, $this->settings->snapshot())) {
             throw new RuntimeException('Arkan schedule changed or was disabled; import stopped.');
         }
     }

@@ -6,6 +6,7 @@ use App\Models\Role;
 use App\Models\User;
 use App\Services\Arkan\ArkanIntegrationSettings;
 use App\Services\Arkan\ArkanScheduledSyncJob;
+use App\Services\Arkan\ArkanSyncCoordinator;
 use App\Services\Arkan\ArkanSyncScheduleService;
 use App\Services\WholesalePrincipal;
 use Carbon\CarbonImmutable;
@@ -14,6 +15,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
+use RuntimeException;
 use Tests\TestCase;
 
 class ArkanSyncSchedulingTest extends TestCase
@@ -238,6 +240,43 @@ class ArkanSyncSchedulingTest extends TestCase
         ]);
         $this->assertSame(0, $service->markTimedOut());
         $this->assertDatabaseCount('arkan_sync_runs', 0);
+    }
+
+    public function test_scheduled_read_stops_before_source_access_if_connection_is_revoked(): void
+    {
+        $admin = $this->admin('SUPER_ADMIN');
+        $storeId = app(WholesalePrincipal::class)->storeId();
+        $service = app(ArkanSyncScheduleService::class);
+        $service->save([
+            ...$this->scheduleInput(), 'store_id' => $storeId, 'enabled' => true,
+        ], (int) $admin->id);
+
+        config()->set('arkan.allow_real_source_trials', true);
+        config()->set('queue.default', 'redis');
+        config()->set('queue.connections.redis.retry_after', 360);
+        $settings = app(ArkanIntegrationSettings::class);
+        $profile = [
+            'environment' => 'local', 'mode' => 'direct_sql',
+            'host' => '127.0.0.1', 'port' => 1433,
+            'database' => 'Foodex', 'username' => 'read_only',
+            'enabled' => true, 'customers_enabled' => true,
+        ];
+        $settings->save($profile);
+
+        $schedule = DB::table('arkan_sync_schedules')->first();
+        $token = (string) Str::uuid();
+        DB::table('arkan_sync_schedules')->where('id', $schedule->id)->update([
+            'last_status' => 'running', 'dispatch_token' => $token,
+        ]);
+        $settings->save([...$profile, 'enabled' => false]);
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('Arkan schedule changed or was disabled; import stopped.');
+        // A revoked profile must abort before the coordinator opens a SQL Server connection.
+        app(ArkanSyncCoordinator::class)->run(
+            'customers', 'local', 'preview', $storeId, null, null,
+            (int) $admin->id, (int) $schedule->id, $token,
+        );
     }
 
     public function test_queued_schedule_can_be_stopped_but_not_rescheduled_while_in_flight(): void
