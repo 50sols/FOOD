@@ -1,7 +1,7 @@
 name: foodex_van_app
 description: FOODEX Van field operations Wave-0 scaffold.
 publish_to: "none"
-version: 1.0.127+127
+version: 1.0.128+128
 environment:
   sdk: ">=3.5.0 <4.0.0"
 

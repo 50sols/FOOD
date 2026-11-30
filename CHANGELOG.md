@@ -1,3 +1,10 @@
+## 1.0.128 - Native mixed-unit bag/carton checkout, catalog configuration and three-app compatibility (#4421)
+- Add an isolated native cart line identity for each product and selling unit; preserve legacy rows and allow one carton plus loose bags in the same cart and order.
+- Configure bag base price, number of bags per carton, and a controlled mixed/full-carton-only policy directly from Catalog → Products with authorized AR/EN management.
+- Aggregate stock and commercial quota validation by base bag quantity across unit lines, while preserving line-level invoice/order and delivery snapshots.
+- Update Customer cart UX and Driver delivery details; validate Van compatibility, three-app builds, and historical data preservation.
+- Gate release on required exact-head CI, actual signed Setup ZIP fresh installation, direct 1.0.127→1.0.128 Update ZIP upgrade and synchronized 1.0.128+128 APKs. Do not equate CI build success with live deployment.
+
 ## 1.0.127 - Direct 1.0.125 Dashboard upgrade, customer-service assignment and migration recovery
 - Fix the cramped Customer Service multi-assignee control on the Orders grid with an accessible RTL/LTR modal, prechecked current members, multi-selection and clear-all, preserving team scope, history and audit (PR #2496).
 - Forward-port the data-preserving platform_owner_registry interrupted-migration recovery and the missing orders.customer_service_discount permission backfill before BuiltInJobRoleSeeder (from Recovery 125 r2 PR #2497).
