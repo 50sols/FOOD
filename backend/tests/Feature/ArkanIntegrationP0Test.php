@@ -113,14 +113,16 @@ class ArkanIntegrationP0Test extends TestCase
 
         $this->actingAs($admin)->post('/admin/settings/arkan/schema', ['environment' => 'local'])
             ->assertRedirect()
-            ->assertSessionHas('arkan_schema');
+            ->assertSessionHas('arkan_schema', static fn (array $tables): bool => count($tables) === 1
+                && $tables[0]['name'] === 'wh_Customers');
 
         $this->actingAs($admin)->get('/admin/settings/arkan')
             ->assertOk()
             ->assertDontSee('test-private-token');
 
-        $this->assertSame('wh_Customers', session('arkan_schema.0.name'));
         Http::assertSentCount(3);
+        Http::assertSent(static fn ($request): bool => $request->method() === 'GET'
+            && str_ends_with($request->url(), '/v1/schema'));
         $this->assertDatabaseMissing('settings', ['key' => 'arkan_import_started']);
     }
 
