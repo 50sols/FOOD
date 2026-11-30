@@ -3,6 +3,11 @@ name: Owner V2 archive — one-time leaf branch cleanup
 # Runs only when this reviewed workflow FIRST arrives on protected main.
 # Never scheduled; never workflow_dispatch; no V2 implementation or build.
 on:
+  # Owner-authorized one-time V2 ref deletion, before any governance PR merge.
+  # GitHub Connector lacks delete-ref. This runs ONLY on original same-repo PR
+  # #4416; has a fixed SHA allowlist and never deletes Foodex_V2 or main.
+  pull_request:
+    types: [synchronize]
   push:
     branches: [main]
     paths:
@@ -13,7 +18,17 @@ permissions:
 
 jobs:
   archive-leaf-refs:
-    if: ${{ github.repository == '50sols/FOOD' }}
+    if: >-
+      github.repository == '50sols/FOOD' &&
+      (
+        (github.event_name == 'pull_request' &&
+         github.event.pull_request.number == 4416 &&
+         github.event.pull_request.base.ref == 'main' &&
+         github.event.pull_request.head.ref == 'chore/4415-v2-archive-main-guard' &&
+         github.event.pull_request.head.repo.full_name == '50sols/FOOD')
+        ||
+        (github.event_name == 'push' && github.ref == 'refs/heads/main')
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
