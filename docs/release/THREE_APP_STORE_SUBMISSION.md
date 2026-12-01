@@ -66,7 +66,7 @@ Go to repository Settings > Secrets and variables > Actions. For each app add th
 | Driver | FOODEX_DRIVER_UPLOAD_KEYSTORE_BASE64 | FOODEX_DRIVER_KEYSTORE_PASSWORD | FOODEX_DRIVER_KEY_ALIAS | FOODEX_DRIVER_KEY_PASSWORD |
 | Van | FOODEX_VAN_UPLOAD_KEYSTORE_BASE64 | FOODEX_VAN_KEYSTORE_PASSWORD | FOODEX_VAN_KEY_ALIAS | FOODEX_VAN_KEY_PASSWORD |
 
-On macOS, make the keystore BASE64 value with the command: base64 < upload.jks | tr -d '\\n'. Create new private upload keys locally only for apps that do not already have a registered Google Play upload key. Back up each key securely and use the same key for all future updates.
+On macOS, make the keystore BASE64 value with the command: base64 < upload.jks | tr -d '\n'. Create new private upload keys locally only for apps that do not already have a registered Google Play upload key. Back up each key securely and use the same key for all future updates.
 
 Create repository Environment **google-play-internal**, enable **Required reviewers** (environment approval) and store secret **FOODEX_GOOGLE_PLAY_SERVICE_ACCOUNT_JSON** inside that environment. Its value is the complete Google Cloud service-account JSON with Google Play Developer API enabled; invite the service-account email in Play Console > Users and permissions and grant access to all selected apps. Use the service account for the correct developer account. Demo and production accounts must not share a mismatched publishing credential.
 
