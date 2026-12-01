@@ -24,16 +24,16 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: foodex-play-store-${{ github.ref }
+  group: foodex-play-store-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   preflight:
     runs-on: ubuntu-latest
     outputs:
-      matrix: ${{ steps.contract.outputs.matrix }
-      version: ${{ steps.contract.outputs.version }
-      build: ${{ steps.contract.outputs.build }
+      matrix: ${{ steps.contract.outputs.matrix }}
+      version: ${{ steps.contract.outputs.version }}
+      build: ${{ steps.contract.outputs.build }}
     steps:
       - uses: actions/checkout@v7
       - name: Restrict distribution refs
@@ -46,7 +46,7 @@ jobs:
       - name: Validate release identity and selected app
         id: contract
         env:
-          APP: ${{ github.event_name == 'workflow_dispatch' && inputs.app || 'all' }
+          APP: ${{ github.event_name == 'workflow_dispatch' && inputs.app || 'all' }}
         run: python3 scripts/check-three-app-store-release.py --app "$APP" --output "$GITHUB_OUTPUT"
       - name: Test store contract
         run: python3 -m unittest discover -s scripts/tests -p 'test_three_app_store_release.py' -v
@@ -54,27 +54,27 @@ jobs:
         run: python3 scripts/store-readiness-audit.py
       - uses: actions/upload-artifact@v4
         with:
-          name: store-readiness-${{ github.sha }
+          name: store-readiness-${{ github.sha }}
           path: artifacts/store-readiness/store-readiness.json
           if-no-files-found: error
 
   build:
-    name: Signed Play AAB / ${{ matrix.app }
+    name: Signed Play AAB / ${{ matrix.app }}
     if: github.event_name == 'workflow_dispatch'
     needs: preflight
     runs-on: ubuntu-latest
     timeout-minutes: 55
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.preflight.outputs.matrix) }
+      matrix: ${{ fromJSON(needs.preflight.outputs.matrix) }}
     defaults:
       run:
-        working-directory: apps/${{ matrix.app }_app
+        working-directory: apps/${{ matrix.app }}_app
     env:
-      UPLOAD_KEYSTORE_BASE64: ${{ secrets[matrix.keystore] }
-      FOODEX_ANDROID_KEYSTORE_PASSWORD: ${{ secrets[matrix.store_password] }
-      FOODEX_ANDROID_KEY_ALIAS: ${{ secrets[matrix.alias] }
-      FOODEX_ANDROID_KEY_PASSWORD: ${{ secrets[matrix.key_password] }
+      UPLOAD_KEYSTORE_BASE64: ${{ secrets[matrix.keystore] }}
+      FOODEX_ANDROID_KEYSTORE_PASSWORD: ${{ secrets[matrix.store_password] }}
+      FOODEX_ANDROID_KEY_ALIAS: ${{ secrets[matrix.alias] }}
+      FOODEX_ANDROID_KEY_PASSWORD: ${{ secrets[matrix.key_password] }}
     steps:
       - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
@@ -84,8 +84,8 @@ jobs:
       - name: Generate and configure Android identity
         run: |
           set -euo pipefail
-          flutter create --platforms=android --project-name foodex_${{ matrix.app }_app .
-          python3 ../../scripts/configure-mobile-native.py --app ${{ matrix.app } --app-dir . --platform android
+          flutter create --platforms=android --project-name foodex_${{ matrix.app }}_app .
+          python3 ../../scripts/configure-mobile-native.py --app ${{ matrix.app }} --app-dir . --platform android
           rm -f test/widget_test.dart
           flutter pub get
       - uses: actions/cache@v5
@@ -93,8 +93,8 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: play-gradle-${{ runner.os }-${{ matrix.app }-${{ hashFiles('apps/**/pubspec.yaml', 'packages/**/pubspec.yaml') }
-          restore-keys: play-gradle-${{ runner.os }-${{ matrix.app }-
+          key: play-gradle-${{ runner.os }}-${{ matrix.app }}-${{ hashFiles('apps/**/pubspec.yaml', 'packages/**/pubspec.yaml') }}
+          restore-keys: play-gradle-${{ runner.os }}-${{ matrix.app }}-
       - name: Use trusted Gradle mirror
         run: |
           mkdir -p "$HOME/.gradle"
@@ -105,12 +105,12 @@ jobs:
           set -euo pipefail
           for key in UPLOAD_KEYSTORE_BASE64 FOODEX_ANDROID_KEYSTORE_PASSWORD FOODEX_ANDROID_KEY_ALIAS FOODEX_ANDROID_KEY_PASSWORD; do
             if [[ -z "$(printenv "$key")" ]]; then
-              echo "::error::Missing upload signing input $key for ${{ matrix.app }"
+              echo "::error::Missing upload signing input $key for ${{ matrix.app }}"
               exit 1
             fi
           done
           umask 077
-          file="$RUNNER_TEMP/foodex-${{ matrix.app }-upload.jks"
+          file="$RUNNER_TEMP/foodex-${{ matrix.app }}-upload.jks"
           printf '%s' "$UPLOAD_KEYSTORE_BASE64" | base64 --decode > "$file"
           test -s "$file"
           keytool -list -keystore "$file" -alias "$FOODEX_ANDROID_KEY_ALIAS" -storepass "$FOODEX_ANDROID_KEYSTORE_PASSWORD" > /dev/null
@@ -123,15 +123,15 @@ jobs:
       - name: Build signed release AAB
         run: |
           flutter build appbundle --release \
-            --build-name=${{ needs.preflight.outputs.version } \
-            --build-number=${{ needs.preflight.outputs.build } \
+            --build-name=${{ needs.preflight.outputs.version }} \
+            --build-number=${{ needs.preflight.outputs.build }} \
             --dart-define=FOODEX_API_BASE_URL=https://foodex.50sols.com
       - name: Verify signature and package provenance
         env:
-          APP: ${{ matrix.app }
-          PACKAGE: ${{ matrix.package }
-          VERSION: ${{ needs.preflight.outputs.version }
-          BUILD_NUMBER: ${{ needs.preflight.outputs.build }
+          APP: ${{ matrix.app }}
+          PACKAGE: ${{ matrix.package }}
+          VERSION: ${{ needs.preflight.outputs.version }}
+          BUILD_NUMBER: ${{ needs.preflight.outputs.build }}
         run: |
           set -euo pipefail
           aab=build/app/outputs/bundle/release/app-release.aab
@@ -161,13 +161,13 @@ jobs:
           (cd "$GITHUB_WORKSPACE/dist/$APP" && sha256sum -c *.sha256)
       - uses: actions/upload-artifact@v4
         with:
-          name: foodex-play-aab-${{ matrix.app }-${{ github.sha }
-          path: dist/${{ matrix.app }/
+          name: foodex-play-aab-${{ matrix.app }}-${{ github.sha }}
+          path: dist/${{ matrix.app }}/
           if-no-files-found: error
           retention-days: 30
 
   upload-internal:
-    name: Approved Google Play internal upload / ${{ matrix.app }
+    name: Approved Google Play internal upload / ${{ matrix.app }}
     if: github.event_name == 'workflow_dispatch' && inputs.delivery == 'internal_testing'
     needs: [preflight, build]
     runs-on: ubuntu-latest
@@ -175,19 +175,19 @@ jobs:
     strategy:
       fail-fast: false
       max-parallel: 1
-      matrix: ${{ fromJSON(needs.preflight.outputs.matrix) }
+      matrix: ${{ fromJSON(needs.preflight.outputs.matrix) }}
     environment: google-play-internal
     steps:
       - uses: actions/download-artifact@v5
         with:
-          name: foodex-play-aab-${{ matrix.app }-${{ github.sha }
-          path: dist/${{ matrix.app }
+          name: foodex-play-aab-${{ matrix.app }}-${{ github.sha }}
+          path: dist/${{ matrix.app }}
       - name: Validate downloaded artifact and publishing credentials
         env:
-          SERVICE_ACCOUNT: ${{ secrets.FOODEX_GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }
+          SERVICE_ACCOUNT: ${{ secrets.FOODEX_GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
         run: |
           set -euo pipefail
-          (cd "dist/${{ matrix.app }" && sha256sum -c *.sha256)
+          (cd "dist/${{ matrix.app }}" && sha256sum -c *.sha256)
           python3 - <<'PY'
           import os,json
           raw=os.getenv('SERVICE_ACCOUNT','')
@@ -200,9 +200,9 @@ jobs:
       - name: Upload only to Internal testing
         uses: r0adkll/upload-google-play@v1
         with:
-          serviceAccountJsonPlainText: ${{ secrets.FOODEX_GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }
-          packageName: ${{ matrix.package }
-          releaseFiles: dist/${{ matrix.app }/*.aab
+          serviceAccountJsonPlainText: ${{ secrets.FOODEX_GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: ${{ matrix.package }}
+          releaseFiles: dist/${{ matrix.app }}/*.aab
           tracks: internal
           status: completed
-          releaseName: FOODEX ${{ matrix.app } ${{ needs.preflight.outputs.version }+${{ needs.preflight.outputs.build }
+          releaseName: FOODEX ${{ matrix.app }} ${{ needs.preflight.outputs.version }}+${{ needs.preflight.outputs.build }}
