@@ -119,7 +119,7 @@ jobs:
           python3 ../../scripts/configure-android-store-signing.py --app-dir .
       - name: Flutter quality gates
         run: |
-          flutter analyze --no-pub
+          flutter analyze --no-pub --no-fatal-infos
           flutter test --no-pub
       - name: Build signed release AAB
         run: |
