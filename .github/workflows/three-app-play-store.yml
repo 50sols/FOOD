@@ -114,6 +114,7 @@ jobs:
           printf '%s' "$UPLOAD_KEYSTORE_BASE64" | base64 --decode > "$file"
           test -s "$file"
           keytool -list -keystore "$file" -alias "$FOODEX_ANDROID_KEY_ALIAS" -storepass "$FOODEX_ANDROID_KEYSTORE_PASSWORD" > /dev/null
+          export FOODEX_ANDROID_KEYSTORE_PATH="$file"
           echo "FOODEX_ANDROID_KEYSTORE_PATH=$file" >> "$GITHUB_ENV"
           python3 ../../scripts/configure-android-store-signing.py --app-dir .
       - name: Flutter quality gates
