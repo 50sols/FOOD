@@ -47,7 +47,7 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
-            if (context.repo.owner !== '50sols' ||
+            if (context.repo.owner !== 'walidatiyaai2025-gif' ||
                 context.repo.repo !== 'FOOD') {
               throw new Error('Repository allowlist denied watchdog run');
             }
