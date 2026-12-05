@@ -14,6 +14,7 @@ use App\Domain\WhatsApp\StateManager;
 use App\Domain\WhatsApp\TransportRetryService;
 use App\Enterprise\Scheduling\EnterpriseSchedulerAdapter;
 use App\Models\User;
+use App\Services\Arkan\ArkanSyncScheduleService;
 use App\Services\B2BVanFulfillmentCutoverService;
 use App\Services\B2BVanFulfillmentMigrationAudit;
 use App\Services\FlashOfferNotificationDispatcher;
@@ -21,6 +22,17 @@ use App\Services\FlashOfferService;
 use App\Services\NotificationCampaignDispatcher;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
+
+Artisan::command('foodex:arkan-dispatch-due', function (ArkanSyncScheduleService $schedules): int {
+    $queued = $schedules->dispatchDue();
+    $this->info("Queued {$queued} due Arkan synchronization(s).");
+
+    return 0;
+})->purpose('Queue only approved, due Arkan schedules with a safe asynchronous worker.');
+
+Schedule::command('foodex:arkan-dispatch-due')
+    ->everyMinute()
+    ->withoutOverlapping(2);
 
 Artisan::command('foodex:version', function (): void {
     $this->info(trim((string) @file_get_contents(base_path('../VERSION'))));

@@ -5,6 +5,8 @@ namespace Tests\Feature;
 use App\Models\Address;
 use App\Models\Order;
 use App\Models\User;
+use App\Services\Arkan\ArkanIntegrationSettings;
+use App\Services\CommerceQuoteService;
 use App\Services\CustomerDomainResolver;
 use App\Services\PlatformCustomerService;
 use Database\Seeders\CoreReferenceSeeder;
@@ -98,6 +100,104 @@ class AuthoritativePricingQuoteTest extends TestCase
             'product_id' => $this->retailBProduct,
             'quantity' => 1,
         ])->assertNotFound();
+    }
+
+    public function test_arkan_b2b_price_authority_overrides_imported_unit_fixed_price_and_off_restores_native(): void
+    {
+        $user = $this->platformCustomer('arkan-unit-pricing@example.test');
+        $productId = $this->wholesaleProduct;
+        DB::table('product_selling_units')->insert([
+            'product_id' => $productId, 'unit_id' => null, 'code' => 'PKG1',
+            'name' => 'Bag', 'conversion_factor' => 1, 'price' => 999,
+            'is_base' => true, 'is_active' => true,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('arkan_import_links')->insert([
+            'source_system' => 'foodex_sqlserver', 'source_table' => 'wh_Items',
+            'source_key' => 'SYNTHETIC-QUOTE', 'target_table' => 'products',
+            'target_id' => $productId, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('arkan_price_observations')->insert([
+            'product_id' => $productId, 'source_item_key' => 'SYNTHETIC-QUOTE',
+            'package_number' => 1, 'tier_number' => 5, 'source_price' => 14.25,
+            'sequence' => 1, 'observed_at' => now(), 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        // Price authority requires explicit Arkan→FOODEX tier provenance.
+        $b2b = app(CustomerDomainResolver::class)->b2b($user);
+        $tierId = DB::table('b2b_accounts')->where('b2b_customer_id', $b2b->id)
+            ->value('price_tier_id');
+        if ($tierId !== null) {
+            DB::table('legacy_import_mappings')->insert([
+                'source_system' => 'foodex_sqlserver', 'source_table' => 'wh_PriceTypes',
+                'source_key' => '5', 'target_table' => 'b2b_price_tiers',
+                'target_id' => $tierId, 'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+        config()->set('arkan.allow_runtime_authority', true);
+        $settings = app(ArkanIntegrationSettings::class);
+        $profile = [
+            'environment' => 'local', 'mode' => 'direct_sql', 'host' => '127.0.0.1',
+            'database' => 'Foodex', 'port' => 1433, 'username' => 'read_only', 'endpoint' => '',
+            'enabled' => true, 'products_enabled' => true, 'price_authority_enabled' => true,
+        ];
+        $settings->save($profile);
+        Sanctum::actingAs($user);
+
+        $this->postJson('/api/v1/cart/items', [
+            'store_id' => $this->wholesale, 'product_id' => $productId,
+            'quantity' => 1, 'selling_unit_code' => 'PKG1',
+        ])->assertCreated();
+        $this->postJson('/api/v1/quote', ['store_id' => $this->wholesale])
+            ->assertOk()->assertJsonPath('data.items.0.unit_price', 14.25);
+
+        $settings->save([...$profile, 'enabled' => false]);
+        $this->postJson('/api/v1/quote', ['store_id' => $this->wholesale])
+            ->assertOk()->assertJsonPath('data.items.0.unit_price', 999);
+    }
+
+    public function test_arkan_controlled_stock_is_not_bypassed_by_b2b_quote_and_off_restores_native(): void
+    {
+        $user = $this->platformCustomer('arkan-stock-quote@example.test');
+        $productId = $this->wholesaleProduct;
+        DB::table('arkan_import_links')->insert([
+            'source_system' => 'foodex_sqlserver',
+            'source_table' => 'wh_Items',
+            'source_key' => '650',
+            'target_table' => 'products',
+            'target_id' => $productId,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        config()->set('arkan.allow_runtime_authority', true);
+        $settings = app(ArkanIntegrationSettings::class);
+        $profile = [
+            'environment' => 'local',
+            'mode' => 'direct_sql',
+            'host' => '127.0.0.1',
+            'database' => 'Foodex',
+            'port' => 1433,
+            'username' => 'read_only',
+            'enabled' => true,
+            'products_enabled' => true,
+            'stock_authority_enabled' => true,
+        ];
+        $settings->save($profile);
+        $customer = app(CustomerDomainResolver::class)->b2b($user);
+        $items = [['product_id' => $productId, 'quantity' => 1]];
+
+        // No approved source warehouse/stock snapshot: native 100 cannot be sold.
+        $limited = app(CommerceQuoteService::class)->quote(
+            'b2b', $this->wholesale, $customer, $items, $user, strict: false,
+        );
+        $this->assertFalse($limited['items'][0]['is_available']);
+        $this->assertSame(0.0, (float) $limited['items'][0]['available_quantity']);
+
+        // Same product and inventory are immediately usable when Arkan is OFF.
+        $settings->save([...$profile, 'enabled' => false]);
+        $native = app(CommerceQuoteService::class)->quote(
+            'b2b', $this->wholesale, $customer, $items, $user,
+        );
+        $this->assertTrue($native['items'][0]['is_available']);
     }
 
     public function test_wholesale_quote_uses_assigned_tier_moq_increment_and_pack_rules(): void

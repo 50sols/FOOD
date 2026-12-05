@@ -81,6 +81,29 @@ Treat payments, push, maps/geography and other external systems as failure-prone
 - log correlation metadata without leaking secrets;
 - distinguish transport failure from business rejection.
 
+### Arkan additive integration boundary
+
+Arkan SQL Server is an external, opt-in read source; native FOODEX MySQL
+customer/product records, inventory reservations, money and B2B/B2C isolation
+remain authoritative when Arkan runtime authority is OFF. Source identity
+mapping must be one-to-one across **both** `arkan_import_links` and
+`legacy_import_mappings`; a disagreement cannot be repaired by choosing the
+newest mapping or silently matching names/phone/SKU. Quarantine ambiguous
+imports and reject Arkan-derived B2B pricing/stock when provenance is unclear.
+
+Arkan source price/stock observations are additive and never overwrite native
+prices, stock movements or source SQL Server records. With authority ON, B2B stock rejects missing, stale or unverified
+warehouse observations; price authority rejects missing or mismatched
+source/tier observations. **Price freshness policy remains a separate approval
+gate**; never imply that it is already enforced. Unmatched price tiers and
+warehouses fail closed rather than falling back to native quantities.
+Carton/bag editing and bulk imports share these same protection boundaries.
+Source attempts use an explicit lease budget shorter than their lock TTL,
+record page-boundary checkpoints and fail visibly; these checkpoints are **not**
+a full automatic-resume implementation. Live-source provenance, approved
+mapping/stock semantics, durable resume, and a separately tested signed
+Setup/Update release remain mandatory acceptance gates. Authority: #4419.
+
 ## Restaurant SaaS boundary
 
 FOODEX Restaurant SaaS 2.0 is a modular vertical built on the existing SmartOrdering lineage and Enterprise Core; it is not a replacement platform.

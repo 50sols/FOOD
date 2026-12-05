@@ -9,6 +9,7 @@ use App\Models\Product;
 use App\Models\Store;
 use App\Models\Unit;
 use App\Models\User;
+use App\Services\Arkan\ArkanManagedProductGuard;
 use App\Services\AuditLogger;
 use App\Services\CatalogImageService;
 use App\Services\CatalogImportRunService;
@@ -789,6 +790,9 @@ final class CatalogManagementController extends Controller
         $owner = $this->productOwner($product);
         $storeId = (int) $owner->store_id;
         $this->authorizeCatalogAction($request, 'catalog.manage', $storeId, (string) $owner->channel);
+        // Respect active Arkan ownership of base price and packaging quantities.
+        app(ArkanManagedProductGuard::class)->assertPriceEditable($product);
+        app(ArkanManagedProductGuard::class)->assertQuantityEditable($product);
         $data = $request->validate([
             'bag_price' => ['required', 'numeric', 'min:0', 'max:999999999'],
             'bags_per_carton' => ['required', 'integer', 'between:2,10000'],
@@ -992,6 +996,13 @@ final class CatalogManagementController extends Controller
 
         $storeId = (int) $owner->store_id;
         $channel = strtolower((string) $owner->channel);
+        $arkanGuard = app(ArkanManagedProductGuard::class);
+        if ($field === 'price') {
+            $arkanGuard->assertPriceEditable($product);
+        }
+        if ($field === 'stock_quantity') {
+            $arkanGuard->assertQuantityEditable($product);
+        }
         $before = [];
         $after = [];
         $auditContext = ['field' => $field, 'store_id' => $storeId];
@@ -1183,6 +1194,7 @@ final class CatalogManagementController extends Controller
     {
         $owner = $this->productOwner($product);
         $this->authorizeCatalogAction($request, 'catalog.manage', (int) $owner->store_id, (string) $owner->channel);
+        app(ArkanManagedProductGuard::class)->assertPriceEditable($product);
 
         $data = $request->validate([
             'price' => ['nullable', 'numeric', 'min:0'],

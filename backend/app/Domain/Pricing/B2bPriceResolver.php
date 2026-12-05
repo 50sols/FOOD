@@ -5,6 +5,7 @@ namespace App\Domain\Pricing;
 use App\Models\B2bAccount;
 use App\Models\B2bCustomer;
 use App\Models\User;
+use App\Services\Arkan\ArkanPriceAuthority;
 use App\Services\B2bPricingMode;
 use App\Services\PlatformCustomerService;
 use Illuminate\Support\Facades\DB;
@@ -12,7 +13,10 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class B2bPriceResolver
 {
-    public function __construct(private readonly B2bPricingMode $pricingMode) {}
+    public function __construct(
+        private readonly B2bPricingMode $pricingMode,
+        private readonly ArkanPriceAuthority $arkanPrices,
+    ) {}
 
     /** @return array{price: float, minimum_quantity: float, ordering_increment: float, pack_size: float, case_size: float|null, pack_label: string|null, retail_reference_price: float|null} */
     public function resolve(B2bCustomer $customer, int $storeId, int $productId): array
@@ -83,12 +87,15 @@ class B2bPriceResolver
 
         $baseResolved = $this->platformFallbackMany($baseTargets->all());
         if ($tierTargets->isEmpty()) {
-            return $baseResolved;
+            return $this->arkanPrices->apply($baseResolved, $targets->all(), $account->price_tier_id);
         }
 
         if ($account->price_tier_id === null) {
             if ($isPlatformCustomer) {
-                return $baseResolved + $this->platformFallbackMany($tierTargets->all());
+                return $this->arkanPrices->apply(
+                    $baseResolved + $this->platformFallbackMany($tierTargets->all()),
+                    $targets->all(), $account->price_tier_id,
+                );
             }
 
             throw new HttpException(403, 'Approved B2B pricing account is required.');
@@ -149,7 +156,9 @@ class B2bPriceResolver
         }
 
         if (! $isPlatformCustomer) {
-            return $baseResolved + $resolved;
+            return $this->arkanPrices->apply(
+                $baseResolved + $resolved, $targets->all(), $account->price_tier_id,
+            );
         }
 
         $missing = $tierTargets
@@ -159,7 +168,10 @@ class B2bPriceResolver
             ->values()
             ->all();
 
-        return $baseResolved + $resolved + $this->platformFallbackMany($missing);
+        return $this->arkanPrices->apply(
+            $baseResolved + $resolved + $this->platformFallbackMany($missing),
+            $targets->all(), $account->price_tier_id,
+        );
     }
 
     /**

@@ -4,8 +4,11 @@ namespace Tests\Feature;
 
 use App\Models\Role;
 use App\Models\User;
+use App\Services\Arkan\ArkanIntegrationSettings;
+use App\Services\Arkan\ArkanStockObservations;
 use App\Services\CatalogOwnership;
 use App\Services\WholesalePrincipal;
+use Carbon\CarbonImmutable;
 use Database\Seeders\CoreReferenceSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -900,6 +903,66 @@ class AdminCatalogManagementTest extends TestCase
             ->put(route('admin.catalog.products.carton', $productId), [
                 'bag_price' => 1.25, 'bags_per_carton' => 1,
             ])->assertSessionHasErrors('bags_per_carton');
+
+        // Use the real final source-ownership guard: Mockery cannot mock final
+        // Laravel services, and a real fixture verifies the production path.
+        DB::table('arkan_import_links')->insert([
+            'source_system' => 'foodex_sqlserver',
+            'source_table' => 'wh_Items',
+            'source_key' => '409',
+            'target_table' => 'products',
+            'target_id' => $productId,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        DB::table('arkan_price_observations')->insert([
+            'product_id' => $productId,
+            'source_item_key' => '409',
+            'package_number' => 1,
+            'tier_number' => 5,
+            'source_price' => 1.25,
+            'sequence' => 1,
+            'observed_at' => now(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        config()->set('arkan.allow_runtime_authority', true);
+        $settings = app(ArkanIntegrationSettings::class);
+        $profile = [
+            'environment' => 'local',
+            'mode' => 'direct_sql',
+            'host' => '127.0.0.1',
+            'port' => 1433,
+            'database' => 'Foodex',
+            'username' => 'read_only',
+            'enabled' => true,
+            'products_enabled' => true,
+            'price_authority_enabled' => true,
+        ];
+        $settings->save($profile);
+
+        $this->actingAs($owner)->put(route('admin.catalog.products.carton', $productId), [
+            'bag_price' => 99, 'bags_per_carton' => 25,
+        ])->assertSessionHasErrors('price');
+        $this->assertDatabaseHas('store_products', [
+            'store_id' => $storeId, 'product_id' => $productId, 'price' => 1.25,
+        ]);
+
+        // With price authority OFF but stock authority ON, a carton conversion
+        // remains protected by observed Arkan stock ownership.
+        $settings->save([...$profile,
+            'price_authority_enabled' => false,
+            'stock_authority_enabled' => true,
+        ]);
+        app(ArkanStockObservations::class)->append(
+            $productId, '409', 'synthetic-wh', '36', CarbonImmutable::now(),
+        );
+        $this->actingAs($owner)->put(route('admin.catalog.products.carton', $productId), [
+            'bag_price' => 99, 'bags_per_carton' => 25,
+        ])->assertSessionHasErrors('quantity');
+        $this->assertDatabaseHas('product_selling_units', [
+            'product_id' => $productId, 'code' => 'CARTON', 'conversion_factor' => 12,
+        ]);
     }
 
     private function superAdmin(string $locale): User

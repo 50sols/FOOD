@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Services\Arkan\ArkanManagedProductGuard;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -304,6 +305,9 @@ final class CatalogZipImportService
                     $mutationCounts['products_created']++;
                 } else {
                     $id = (int) $existing->id;
+                    // The CSV/ZIP import is a price mutation entry point too.
+                    // Reject the entire import transaction for Arkan-priced products.
+                    app(ArkanManagedProductGuard::class)->assertPriceEditable($id);
                     DB::table('products')->where('id', $id)->update($payload);
                     $mutationCounts['products_updated']++;
                 }

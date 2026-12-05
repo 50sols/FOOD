@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Order;
 use App\Models\StockMovement;
 use App\Models\User;
+use App\Services\Arkan\ArkanStockAuthority;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
@@ -50,6 +51,20 @@ final class OrderInventoryReservationService
                     (float) $row->quantity - (float) $row->reserved_quantity,
                 ),
             );
+
+            if (strtolower((string) $order->channel) === 'b2b') {
+                $arkanAvailable = app(ArkanStockAuthority::class)->availableForWarehouse(
+                    (int) $item['product_id'],
+                    (int) $order->warehouse_id,
+                    $available,
+                    (float) $inventoryRows->sum(
+                        static fn (object $row): float => (float) $row->reserved_quantity,
+                    ),
+                );
+                if ($arkanAvailable !== null) {
+                    $available = min($available, $arkanAvailable);
+                }
+            }
 
             if ($item['quantity'] > $available) {
                 throw new HttpException(409, 'A selected product does not have enough stock.');

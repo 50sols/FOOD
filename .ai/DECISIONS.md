@@ -181,3 +181,11 @@ Compose existing channel-specific customer identities and source records through
 **Reason:** retry/circuit logic alone does not prevent one tenant or user from exhausting a local provider, stale cross-scope cache reuse can violate authorization, and long-running materialization can starve interactive work. Core commerce must also remain available when Ollama/external AI is slow, saturated or offline.
 **Consequences:** cache identity includes actor, business scope, effective permissions/grants, tenant/store/channel and request arguments; cross-user reuse is intentionally sacrificed for isolation. Saturation returns a provider-overloaded failure that follows the deterministic degraded path instead of waiting. Provider/circuit outages never become a dependency of canonical FOODEX commerce. No public `/api/v1` contract changes are introduced; the cancellation route remains inside the authenticated Management Assistant surface.
 **Authority:** `docs/architecture/FOODEX_AI_PERFORMANCE_RESILIENCE.md`, `docs/architecture/FOODEX_AI_AGENT_ARCHITECTURE.md`, #2208 and #2231.
+
+## D-ARKAN-4419 — Optional integration, single branch, read-only P0 (2026-11-30)
+
+- Owner-approved permanent Issue #4419 branch: `feat/4419-arkan-integration`; all workers must continue this branch and its one draft PR, without creating replacement task branches.
+- The existing `foodex_legacy` SQL Server is the same Arkan source; P0 creates an independent encrypted optional connection profile and read-only source adapters, not a replay of the historical importer.
+- Integration is disabled by default. Switching OFF must preserve native FOODEX behavior. P0 controls *diagnostics only*; customers/products, inventory and outbound order sending are not live until later gates.
+- Phase P0 may show the settings interface and guarded source schema preview but cannot claim end-to-end proof without a real restored backup and connector service.
+- Future version rollback is a general System Update capability; it must not depend on Arkan connectivity.

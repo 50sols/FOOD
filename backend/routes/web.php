@@ -10,6 +10,7 @@ use App\Http\Controllers\Admin\AppPreviewConfigurationController;
 use App\Http\Controllers\Admin\AppPreviewController;
 use App\Http\Controllers\Admin\AppPreviewInvalidationController;
 use App\Http\Controllers\Admin\AppVersionController;
+use App\Http\Controllers\Admin\ArkanIntegrationController;
 use App\Http\Controllers\Admin\AssistantActionController;
 use App\Http\Controllers\Admin\AssistantController;
 use App\Http\Controllers\Admin\AssistantIntelligenceController;
@@ -353,6 +354,12 @@ Route::prefix('admin')
             ->middleware('throttle:30,1')
             ->name('enterprise-saved-views.destroy');
         Route::get('/settings', SettingsCenterController::class)->name('settings.index');
+        Route::get('/settings/arkan', [ArkanIntegrationController::class, 'index'])->name('arkan-integration.index');
+        Route::put('/settings/arkan', [ArkanIntegrationController::class, 'update'])->middleware('throttle:10,1')->name('arkan-integration.update');
+        Route::post('/settings/arkan/test', [ArkanIntegrationController::class, 'test'])->middleware('throttle:5,1')->name('arkan-integration.test');
+        Route::post('/settings/arkan/schema', [ArkanIntegrationController::class, 'schema'])->middleware('throttle:5,1')->name('arkan-integration.schema');
+        Route::post('/settings/arkan/sync', [ArkanIntegrationController::class, 'sync'])->middleware('throttle:2,1')->name('arkan-integration.sync');
+        Route::put('/settings/arkan/schedules', [ArkanIntegrationController::class, 'saveSchedule'])->middleware('throttle:10,1')->name('arkan-integration.schedules.update');
         Route::get('/settings/documents', [DocumentBrandingController::class, 'index'])->name('documents.branding.index');
         Route::put('/settings/documents', [DocumentBrandingController::class, 'update'])->middleware('throttle:20,1')->name('documents.branding.update');
         Route::get('/settings/whatsapp', [WhatsAppFoundationController::class, 'index'])->name('whatsapp.index');
